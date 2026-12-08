@@ -1,0 +1,53 @@
+services:
+  control-plane:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.control-plane
+    ports:
+      - "8090:8090"
+    environment:
+      APPHALL_ADDR: ":8090"
+      APPHALL_PUBLIC_URL: "http://localhost:8090"
+      LIVEKIT_URL: "ws://localhost:7880"
+      LIVEKIT_API_KEY: "APPHALL_LK_KEY"
+      LIVEKIT_API_SECRET: "apphall_livekit_secret_2026_cloud_preview"
+    depends_on:
+      - livekit
+      - minio
+    restart: unless-stopped
+
+  livekit:
+    image: livekit/livekit-server:v1.8
+    command: --config /etc/livekit.yaml
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+      - "50000-50100:50000-50100/udp"
+    restart: unless-stopped
+
+  coturn:
+    image: coturn/coturn:4.6
+    volumes:
+      - ./turnserver.conf:/etc/coturn/turnserver.conf:ro
+    ports:
+      - "3478:3478/udp"
+      - "3478:3478/tcp"
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: apphall
+      MINIO_ROOT_PASSWORD: apphall_minio_secret
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio-data:/data
+    restart: unless-stopped
+
+volumes:
+  minio-data:

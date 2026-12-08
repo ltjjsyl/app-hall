@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AppHall Cloud Preview — iOS &amp; macOS 云端极速构建与手机模拟验证平台</title>
+  <meta name="description" content="免证书签名极速构建 iOS 与 macOS 应用，基于 ScreenCaptureKit、Tart 沙箱与 WebRTC 在手机端实时观看运行画面并触控交互验证。" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles/tokens.css" />
+  <link rel="stylesheet" href="/styles/console.css" />
+</head>
+<body class="console-page">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-group">
+        <h1 class="brand-title">AppHall Cloud Preview</h1>
+        <span class="brand-subtitle">iOS / macOS 极速免签构建与手机端流化验证</span>
+      </div>
+
+      <div class="cluster-strip tabular" aria-label="Apple Silicon 集群实时状态">
+        <span class="metric-chip">
+          <span class="status-dot" id="cluster-health-dot"></span>
+          <span id="cluster-health-text">正在连接控制面...</span>
+        </span>
+        <span class="metric-chip">iOS 模拟器空闲: <strong id="metric-ios-slots">- / -</strong></span>
+        <span class="metric-chip">macOS VM 空闲 (SLA≤2): <strong id="metric-mac-slots">- / -</strong></span>
+        <span class="metric-chip">活跃手机流化: <strong id="metric-active-sessions">0</strong></span>
+      </div>
+    </div>
+  </header>
+
+  <main class="console-layout">
+    <div>
+      <!-- Section 1: Fast Zero-Sign Build Trigger -->
+      <section class="panel" aria-labelledby="heading-fast-build">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title" id="heading-fast-build">发起云端极速免签构建</h2>
+            <p class="panel-desc">利用 APFS 写时复制 (<code>cp -c</code>) 克隆预热缓存 + Xcode 编译缓存，产物就绪后立即释放构建节点。</p>
+          </div>
+        </div>
+
+        <div class="platform-segmented" role="tablist" aria-label="目标构建平台">
+          <button type="button" class="seg-btn active" id="seg-platform-ios">
+            <span>iOS Simulator 应用 (arm64)</span>
+            <span class="seg-meta">CODE_SIGNING_ALLOWED=NO · 进程级高密并发</span>
+          </button>
+          <button type="button" class="seg-btn" id="seg-platform-macos">
+            <span>macOS 桌面应用 (arm64)</span>
+            <span class="seg-meta">Ad-Hoc 本地免签 · Tart 独立 VM + 手机虚拟触控板</span>
+          </button>
+        </div>
+
+        <form id="fast-build-form">
+          <div class="form-grid">
+            <div class="field">
+              <label for="input-app-name">应用名称 (App Name)</label>
+              <input type="text" id="input-app-name" required />
+            </div>
+            <div class="field">
+              <label for="input-bundle-id">Bundle Identifier</label>
+              <input type="text" id="input-bundle-id" class="mono" required />
+            </div>
+            <div class="field full">
+              <label for="input-repo-url">Git 仓库地址</label>
+              <input type="url" id="input-repo-url" class="mono" required />
+            </div>
+            <div class="field">
+              <label for="input-branch">分支 / PR Ref</label>
+              <input type="text" id="input-branch" class="mono" required />
+            </div>
+            <div class="field">
+              <label for="input-scheme">Xcode Scheme</label>
+              <input type="text" id="input-scheme" class="mono" required />
+            </div>
+            <div class="field full">
+              <label for="input-target-device">模拟运行环境规格</label>
+              <input type="text" id="input-target-device" required />
+            </div>
+          </div>
+
+          <div class="form-actions">
+            <label class="checkbox-row" for="input-warm-cache">
+              <input type="checkbox" id="input-warm-cache" checked />
+              <span>启用 APFS Copy-on-Write 热 DerivedData 瞬间克隆与 Xcode 编译缓存</span>
+            </label>
+            <button type="submit" class="btn-primary" id="btn-trigger-build">立即云端极速构建</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Section 2: Decoupled Build Artifacts -->
+      <section class="panel" aria-labelledby="heading-artifacts">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title" id="heading-artifacts">云端构建制品库（构建与运行解耦）</h2>
+            <p class="panel-desc">已就绪制品仅存储在对象存储中，占用 0 个运行槽位；仅当手机扫码或点击预览时才秒级挂载沙箱。</p>
+          </div>
+        </div>
+        <div class="build-list" id="builds-container"></div>
+      </section>
+
+      <!-- Section 3: Apple Silicon Mac Worker Resource Pool -->
+      <section class="panel" aria-labelledby="heading-workers">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title" id="heading-workers">Apple Silicon 算力节点与配额池</h2>
+            <p class="panel-desc">严格遵循 Apple macOS SLA：单台物理 Mac 并发运行最多 2 个 Tart macOS VM，同时可承载多路 iOS Simulator。</p>
+          </div>
+        </div>
+        <div id="workers-container"></div>
+      </section>
+    </div>
+
+    <!-- Right Column: Mobile QR Share & Embedded Mobile Verification Simulator -->
+    <aside class="panel mobile-dock" aria-labelledby="heading-mobile-preview">
+      <div class="panel-header" style="margin-bottom:12px;">
+        <div>
+          <h2 class="panel-title" id="heading-mobile-preview">手机端运行效果实时验证</h2>
+          <p class="panel-desc">手机扫码直连 WebRTC/H5，或直接在下方真机视口交互测试。</p>
+        </div>
+        <a href="/m.html?build=bld-ios-finpulse" target="_blank" rel="noopener" class="btn-secondary" id="link-open-mobile-fullscreen">
+          全屏手机页 ↗
+        </a>
+      </div>
+
+      <div class="qr-bar">
+        <div class="qr-svg-wrap" id="qr-svg-box" aria-live="polite"></div>
+        <div class="qr-copy">
+          <h3 id="qr-app-title">FinPulse iOS</h3>
+          <p>微信 / Safari / Chrome 扫码即看，免安装证书</p>
+          <a href="/m.html?build=bld-ios-finpulse" target="_blank" rel="noopener" class="qr-url mono" id="qr-preview-link"></a>
+        </div>
+      </div>
+
+      <div class="phone-bezel">
+        <div id="dock-placeholder" style="height:650px;border-radius:24px;background:hsl(220,18%,11%);color:hsl(210,20%,92%);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:28px;text-align:center;">
+          <div style="font-size:0.96rem;font-weight:650;margin-bottom:8px;">按需懒加载沙箱待命中</div>
+          <p style="font-size:0.8rem;color:hsl(215,12%,68%);margin:0 0 18px;line-height:1.55;">
+            当前占用 <strong>0</strong> 个 Mac 运行实例。<br />点击下方按钮或左侧制品的「手机端实时预览」，将在 2 秒内唤醒预热模拟器/Tart VM 并推流。
+          </p>
+          <button type="button" class="btn-primary" id="btn-launch-dock-preview">唤醒云端沙箱并查看手机运行效果</button>
+        </div>
+        <iframe
+          id="docked-mobile-iframe"
+          class="phone-frame"
+          title="手机端云预览实时画面"
+          hidden
+        ></iframe>
+      </div>
+
+      <div style="margin-top:10px;display:flex;justify-content:flex-end;">
+        <button type="button" class="btn-secondary" id="btn-close-dock-preview" hidden>
+          关闭预览并立即释放云端沙箱
+        </button>
+      </div>
+
+      <pre class="build-log-box mono" id="selected-build-logs" aria-label="构建流水线日志"></pre>
+    </aside>
+  </main>
+
+  <script type="module" src="/js/console.js"></script>
+</body>
+</html>

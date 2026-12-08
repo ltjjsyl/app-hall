@@ -1,0 +1,5 @@
+.bin/
+*.log
+.DS_Store
+mac-streamer/.build/
+mac-streamer/.swiftpm/

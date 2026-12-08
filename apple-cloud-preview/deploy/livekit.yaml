@@ -1,0 +1,17 @@
+port: 7880
+rtc:
+  tcp_port: 7881
+  port_range_start: 50000
+  port_range_end: 50100
+  use_external_ip: false
+  congestion_control:
+    enabled: true
+    allow_pause: false
+keys:
+  APPHALL_LK_KEY: apphall_livekit_secret_2026_cloud_preview
+room:
+  auto_create: true
+  empty_timeout: 180
+  max_participants: 12
+logging:
+  level: info

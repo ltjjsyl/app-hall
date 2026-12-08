@@ -1,0 +1,10 @@
+{
+  "name": "AppHall Cloud Preview",
+  "short_name": "CloudPreview",
+  "description": "iOS & macOS App 云端极速构建与手机端实时交互验证平台",
+  "start_url": "/m.html",
+  "display": "standalone",
+  "background_color": "#13161b",
+  "theme_color": "#13161b",
+  "orientation": "any"
+}

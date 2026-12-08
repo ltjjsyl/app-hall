@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>手机云预览 — AppHall Cloud Preview</title>
+  <meta name="description" content="在手机浏览器内低延迟观看并操控云端 iOS Simulator 与 macOS Tart VM 沙箱应用。" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles/tokens.css" />
+  <link rel="stylesheet" href="/styles/mobile.css" />
+</head>
+<body class="mobile-page">
+  <!-- Top Telemetry Header -->
+  <header class="m-header">
+    <div class="m-app-info">
+      <span class="m-live-dot booting" id="live-dot"></span>
+      <h1 class="m-title" id="app-title">正在连接云端沙箱...</h1>
+      <span class="m-badge" id="platform-badge">iOS Sim</span>
+    </div>
+    <div class="m-telemetry tabular mono">
+      <span id="hud-rtt">--ms</span>
+      <span id="hud-fps">60fps</span>
+      <span title="无操作自动回收倒计时" id="hud-idle">180s</span>
+      <button type="button" class="m-end-btn" id="btn-end-session">结束</button>
+    </div>
+  </header>
+
+  <!-- Live Stream Stage -->
+  <main class="m-stage" id="stream-stage">
+    <div class="viewport-container" id="viewport-box">
+      <canvas id="stream-viewport" width="393" height="852" aria-label="云端应用实时交互画面"></canvas>
+    </div>
+
+    <div class="overlay-banner" id="status-overlay">
+      <h2 id="overlay-title">正在唤醒预热云端沙箱...</h2>
+      <p id="overlay-desc">挂载免签 .app 并建立 WebRTC 低延迟通道</p>
+      <button type="button" class="ime-send-btn" style="padding:9px 18px;" id="btn-retry-session" hidden>
+        重新分配沙箱会话
+      </button>
+    </div>
+  </main>
+
+  <!-- macOS Exclusive Dual-Mode Bar (Virtual Trackpad vs Direct Touch + Window Auto-Fit) -->
+  <nav class="mac-mode-bar" id="mac-mode-bar" aria-label="macOS 手机端交互模式" hidden>
+    <div class="mode-group">
+      <button type="button" class="mode-pill active" id="btn-mode-trackpad">触控板光标</button>
+      <button type="button" class="mode-pill" id="btn-mode-direct">直触点按</button>
+    </div>
+    <div style="display:flex;gap:6px;">
+      <button type="button" class="key-chip" id="btn-mac-rightclick">右键菜单</button>
+      <button type="button" class="mode-pill" style="border:1px solid var(--m-border);" id="btn-mac-autofit">窗口聚焦</button>
+    </div>
+  </nav>
+
+  <!-- macOS Modifier & Shortcut Strip -->
+  <nav class="mac-shortcut-bar" id="mac-shortcut-bar" aria-label="macOS 快捷键栏" hidden>
+    <button type="button" class="key-chip" data-mod="cmd" id="btn-mod-cmd">⌘ Cmd</button>
+    <button type="button" class="key-chip" data-mod="opt" id="btn-mod-opt">⌥ Opt</button>
+    <button type="button" class="key-chip" data-mod="ctrl" id="btn-mod-ctrl">⌃ Ctrl</button>
+    <button type="button" class="key-chip" id="btn-key-esc">Esc</button>
+    <button type="button" class="key-chip" id="btn-key-tab">Tab</button>
+    <button type="button" class="key-chip" id="btn-key-cmd-n">⌘N 新建</button>
+    <button type="button" class="key-chip" id="btn-key-cmd-w">⌘W 关标签</button>
+    <button type="button" class="key-chip" id="btn-mac-ime">键盘输入</button>
+    <button type="button" class="key-chip" id="btn-mac-logs">日志</button>
+  </nav>
+
+  <!-- iOS Bottom Assistive Bar -->
+  <nav class="ios-assistive-bar" id="ios-assistive-bar" aria-label="iOS 模拟器辅助控制栏">
+    <button type="button" class="assist-btn" id="btn-ios-home">Home</button>
+    <button type="button" class="assist-btn" id="btn-ios-rotate">旋转</button>
+    <button type="button" class="assist-btn" id="btn-ios-shake">摇一摇</button>
+    <button type="button" class="assist-btn" id="btn-ios-ime">键盘输入</button>
+    <button type="button" class="assist-btn" id="btn-ios-logs">日志</button>
+  </nav>
+
+  <!-- Live Console / os_log Drawer -->
+  <section class="console-drawer" id="console-drawer" aria-label="实时 Console 与 os_log 日志抽屉">
+    <div class="drawer-header">
+      <span>实时 os_log / WebRTC 推流诊断日志</span>
+      <button type="button" class="key-chip" style="padding:3px 9px;" id="btn-close-drawer">收起</button>
+    </div>
+    <div class="drawer-logs" id="console-logs"></div>
+  </section>
+
+  <!-- Mobile Native IME Input Sheet -->
+  <div class="ime-sheet" id="ime-sheet" hidden>
+    <form class="ime-card" id="ime-form">
+      <label for="ime-text-input">同步手机原生输入法文本至云端应用</label>
+      <div class="ime-row">
+        <input type="text" id="ime-text-input" placeholder="输入中文或账号文本后点击注入..." autocomplete="off" />
+        <button type="submit" class="ime-send-btn" id="btn-ime-submit">注入</button>
+      </div>
+    </form>
+  </div>
+
+  <script type="module" src="/js/mobile-viewer.js"></script>
+</body>
+</html>

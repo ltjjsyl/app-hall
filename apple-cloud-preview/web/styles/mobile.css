@@ -1,0 +1,388 @@
+body.mobile-page {
+  background: var(--m-bg-shell);
+  color: var(--m-text);
+  height: 100dvh;
+  width: 100vw;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+/* Compact Mobile Telemetry Header */
+.m-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--m-bg-panel);
+  border-bottom: 1px solid var(--m-border);
+  flex-shrink: 0;
+  z-index: 20;
+}
+
+.m-app-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.m-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: hsl(152, 72%, 45%);
+  flex-shrink: 0;
+}
+
+.m-live-dot.booting {
+  background: hsl(38, 95%, 54%);
+}
+
+.m-live-dot.closed {
+  background: hsl(355, 78%, 54%);
+}
+
+.m-title {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.m-badge {
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--m-bg-control);
+  color: var(--m-text-dim);
+  flex-shrink: 0;
+}
+
+.m-telemetry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.72rem;
+  color: var(--m-text-dim);
+  flex-shrink: 0;
+}
+
+.m-end-btn {
+  appearance: none;
+  border: 1px solid hsla(355, 80%, 60%, 0.35);
+  background: hsla(355, 80%, 50%, 0.16);
+  color: hsl(355, 90%, 76%);
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+/* Stream Stage */
+.m-stage {
+  flex: 1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  overflow: hidden;
+  background: hsl(220, 20%, 7%);
+}
+
+.viewport-container {
+  position: relative;
+  max-width: 100%;
+  max-height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
+  border: 1px solid hsla(215, 20%, 80%, 0.16);
+  background: #0d1117;
+}
+
+.viewport-container.macos-mode {
+  border-radius: 10px;
+}
+
+#stream-viewport {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+/* Touch feedback ripple */
+.touch-ripple {
+  position: absolute;
+  width: 30px;
+  height: 30px;
+  margin-left: -15px;
+  margin-top: -15px;
+  border-radius: 50%;
+  background: hsla(211, 100%, 60%, 0.32);
+  border: 1.5px solid hsla(0, 0%, 100%, 0.85);
+  pointer-events: none;
+  transform: scale(0.5);
+  opacity: 1;
+  transition: transform 0.32s var(--ease-out), opacity 0.32s ease;
+}
+
+.touch-ripple.fade {
+  transform: scale(1.45);
+  opacity: 0;
+}
+
+/* macOS Mode Bar (Trackpad vs Direct Touch + Window Auto-Fit) */
+.mac-mode-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--m-bg-panel);
+  border-top: 1px solid var(--m-border);
+  flex-shrink: 0;
+}
+
+.mac-mode-bar[hidden],
+.mac-shortcut-bar[hidden],
+.ios-assistive-bar[hidden] {
+  display: none !important;
+}
+
+.mode-group {
+  display: inline-flex;
+  background: var(--m-bg-shell);
+  padding: 2px;
+  border-radius: 7px;
+  border: 1px solid var(--m-border);
+}
+
+.mode-pill {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--m-text-dim);
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.mode-pill.active {
+  background: var(--m-bg-control-active);
+  color: #fff;
+}
+
+/* Mac Modifier & Shortcut Strip */
+.mac-shortcut-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  background: var(--m-bg-shell);
+  border-top: 1px solid var(--m-border);
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+
+.key-chip {
+  appearance: none;
+  border: 1px solid var(--m-border);
+  background: var(--m-bg-control);
+  color: var(--m-text);
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 6px 10px;
+  border-radius: 6px;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.key-chip.sticky-active {
+  background: var(--m-bg-control-active);
+  border-color: hsl(211, 100%, 65%);
+  color: #fff;
+}
+
+/* iOS Bottom Assistive Bar */
+.ios-assistive-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 6px;
+  padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+  background: var(--m-bg-panel);
+  border-top: 1px solid var(--m-border);
+  flex-shrink: 0;
+}
+
+.assist-btn {
+  appearance: none;
+  border: 1px solid var(--m-border);
+  background: var(--m-bg-control);
+  color: var(--m-text);
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 7px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+  flex: 1;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.assist-btn:active,
+.key-chip:active {
+  background: hsl(220, 14%, 26%);
+}
+
+/* Slide-up Console Drawer */
+.console-drawer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 44%;
+  background: hsla(220, 20%, 10%, 0.96);
+  backdrop-filter: blur(12px);
+  border-top: 1px solid var(--m-border);
+  display: flex;
+  flex-direction: column;
+  z-index: 40;
+  transform: translateY(100%);
+  transition: transform 0.24s var(--ease-out);
+}
+
+.console-drawer.open {
+  transform: translateY(0);
+}
+
+.drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--m-border);
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+
+.drawer-logs {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px 12px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  line-height: 1.55;
+  color: hsl(152, 65%, 76%);
+}
+
+.drawer-logs div + div {
+  margin-top: 4px;
+}
+
+/* Native Mobile IME Input Modal Sheet */
+.ime-sheet {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.62);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  z-index: 50;
+}
+
+.ime-sheet[hidden] {
+  display: none !important;
+}
+
+.ime-card {
+  width: 100%;
+  max-width: 520px;
+  background: var(--m-bg-panel);
+  border-top: 1px solid var(--m-border);
+  border-radius: 16px 16px 0 0;
+  padding: 16px;
+}
+
+.ime-card label {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.ime-row {
+  display: flex;
+  gap: 8px;
+}
+
+.ime-row input {
+  flex: 1;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--m-border);
+  background: var(--m-bg-shell);
+  color: var(--m-text);
+  font-size: 0.9rem;
+}
+
+.ime-send-btn {
+  appearance: none;
+  border: none;
+  background: var(--m-bg-control-active);
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.84rem;
+  padding: 0 16px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+/* Error / Capacity Banner */
+.overlay-banner {
+  position: absolute;
+  inset: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  background: hsla(220, 20%, 10%, 0.92);
+  border-radius: 14px;
+  padding: 20px;
+  z-index: 25;
+}
+
+.overlay-banner[hidden] {
+  display: none !important;
+}
+
+.overlay-banner h2 {
+  margin: 0 0 8px;
+  font-size: 0.98rem;
+}
+
+.overlay-banner p {
+  margin: 0 0 14px;
+  font-size: 0.8rem;
+  color: var(--m-text-dim);
+  max-width: 300px;
+}

@@ -1,0 +1,85 @@
+:root {
+  /* Precision Studio Light Palette (Console) */
+  --bg-canvas: hsl(210, 20%, 98%);
+  --bg-surface: hsl(0, 0%, 100%);
+  --bg-subtle: hsl(212, 22%, 95%);
+  --bg-muted: hsl(214, 18%, 92%);
+
+  /* Typography Ink */
+  --text-primary: hsl(220, 28%, 12%);
+  --text-secondary: hsl(218, 15%, 38%);
+  --text-tertiary: hsl(216, 12%, 54%);
+  --text-on-accent: hsl(0, 0%, 100%);
+
+  /* Structural Hairlines */
+  --border-subtle: hsl(214, 20%, 90%);
+  --border-strong: hsl(215, 18%, 82%);
+
+  /* Functional Accents (Apple System Blue, Emerald, Amber, Crimson — zero purple!) */
+  --accent-blue: hsl(211, 100%, 45%);
+  --accent-blue-hover: hsl(211, 100%, 39%);
+  --accent-blue-soft: hsl(211, 95%, 95%);
+  --accent-green: hsl(152, 68%, 35%);
+  --accent-green-soft: hsl(152, 60%, 94%);
+  --accent-amber: hsl(34, 92%, 44%);
+  --accent-amber-soft: hsl(36, 95%, 94%);
+  --accent-red: hsl(355, 78%, 48%);
+  --accent-red-soft: hsl(355, 85%, 95%);
+
+  /* Mobile Immersive Obsidian Chrome (Mobile Viewer) */
+  --m-bg-shell: hsl(220, 18%, 9%);
+  --m-bg-panel: hsl(220, 16%, 14%);
+  --m-bg-control: hsl(220, 14%, 19%);
+  --m-bg-control-active: hsl(211, 100%, 48%);
+  --m-border: hsla(215, 20%, 85%, 0.14);
+  --m-text: hsl(210, 20%, 96%);
+  --m-text-dim: hsl(215, 12%, 66%);
+
+  /* Physical Elevation */
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05), 0 6px 16px rgba(15, 23, 42, 0.04);
+  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.06), 0 16px 36px rgba(15, 23, 42, 0.08);
+
+  /* Radii & Spacing */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+
+  /* Typography Families */
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+
+  /* Transitions */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
