@@ -1,16 +1,28 @@
 # Rust build artifacts
 **/target/
 
-# Apple / Xcode artifacts
+# Node.js / TypeScript artifacts
+**/node_modules/
+**/dist/
+*.tsbuildinfo
+.env
+.env.local
+
+# Apple / Xcode / SwiftPM artifacts
 .DS_Store
 *.xcuserdata
 *.xcuserstate
 DerivedData/
+.build/
+.swiftpm/
 onevault/apple/*.xcodeproj/
 onevault/apple/Frameworks/
+cloud-window/ios-app/*.xcodeproj/
+cloud-window/ios-app/*.xcworkspace/
 
-# Local test databases & secrets
+# Local test databases, logs & secrets
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
 *.1pux
+*.log

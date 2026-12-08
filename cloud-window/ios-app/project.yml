@@ -1,0 +1,58 @@
+name: CloudWindow
+options:
+  bundleIdPrefix: com.cloudwindow
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "16.0"
+
+packages:
+  CloudWindowKit:
+    path: .
+
+targets:
+  CloudWindow:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources/CloudWindowApp
+    dependencies:
+      - package: CloudWindowKit
+        product: CloudWindowKit
+      - target: CloudWindowNotificationService
+    info:
+      path: Sources/CloudWindowApp/Info.plist
+      properties:
+        CFBundleDisplayName: 云窗 CloudWindow
+        NSFaceIDUsageDescription: 使用 Face ID 解锁你的零知识账户主密钥与密码自动填充，明文永不离开你的 iPhone。
+        NSSupportsLiveActivities: true
+        UILaunchScreen: {}
+    entitlements:
+      path: Sources/CloudWindowApp/CloudWindow.entitlements
+      properties:
+        aps-environment: production
+        com.apple.security.application-groups:
+          - group.com.cloudwindow.shared
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.cloudwindow.shared
+
+  CloudWindowNotificationService:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Sources/NotificationServiceExtension
+    dependencies:
+      - package: CloudWindowKit
+        product: CloudWindowKit
+    info:
+      path: Sources/NotificationServiceExtension/Info.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    entitlements:
+      path: Sources/NotificationServiceExtension/NotificationService.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.cloudwindow.shared
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.cloudwindow.shared

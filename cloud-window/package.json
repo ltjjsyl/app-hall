@@ -1,0 +1,26 @@
+{
+  "name": "cloud-window-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CloudWindow (云窗) - Unified Cloud Browser Control Plane, Zero-Knowledge Auth Sync, Mobile Viewport Takeover & iOS Network Tunnel",
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "tsc -b packages/shared packages/relay-server packages/agent-daemon",
+    "test:rust": "cargo test --manifest-path crates/crypto-core/Cargo.toml",
+    "test:e2e": "node tests/e2e-verify.mjs",
+    "test": "npm run build && npm run test:rust && npm run test:e2e",
+    "start:relay": "node packages/relay-server/dist/index.js",
+    "start:daemon": "node packages/agent-daemon/dist/cli.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/ws": "^8.5.13",
+    "typescript": "^5.7.2"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

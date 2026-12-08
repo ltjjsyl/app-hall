@@ -1,0 +1,11 @@
+{
+  "name": "@cloud-window/relay-server",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "dependencies": {
+    "@cloud-window/shared": "0.1.0",
+    "ws": "^8.18.0"
+  }
+}
