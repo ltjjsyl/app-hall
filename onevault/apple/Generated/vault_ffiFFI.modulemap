@@ -1,0 +1,4 @@
+module vault_ffiFFI {
+    header "vault_ffiFFI.h"
+    export *
+}

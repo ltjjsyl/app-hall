@@ -1,0 +1,24 @@
+[package]
+name = "vault-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "UniFFI Swift bindings bridge for OneVault (macOS & iOS)"
+
+[lib]
+crate-type = ["lib", "cdylib", "staticlib"]
+name = "vault_ffi"
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+
+[features]
+default = []
+bundled-sqlite = ["vault-core/bundled-sqlite"]
+
+[dependencies]
+vault-core = { path = "../vault-core" }
+uniffi = { workspace = true, features = ["cli"] }
+thiserror.workspace = true
+serde_json.workspace = true

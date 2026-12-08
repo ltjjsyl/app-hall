@@ -1,0 +1,16 @@
+# Rust build artifacts
+**/target/
+
+# Apple / Xcode artifacts
+.DS_Store
+*.xcuserdata
+*.xcuserstate
+DerivedData/
+onevault/apple/*.xcodeproj/
+onevault/apple/Frameworks/
+
+# Local test databases & secrets
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.1pux

@@ -1,0 +1,78 @@
+name: OneVault
+options:
+  bundleIdPrefix: com.onevault
+  deploymentTarget:
+    macOS: "14.0"
+    iOS: "17.0"
+  xcodeVersion: "16.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.10"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+
+targets:
+  OneVault:
+    type: application
+    supportedDestinations: [iOS, macOS]
+    sources:
+      - path: Generated/vault_ffi.swift
+      - path: Shared
+      - path: macOS
+        destinationFilters: [macOS]
+    dependencies:
+      - framework: Frameworks/OneVaultFFI.xcframework
+        embed: false
+      - target: OneVaultAutoFill
+        embed: true
+    entitlements:
+      path: OneVault.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.application-groups:
+          - group.com.onevault.shared
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.onevault.shared
+        com.apple.developer.icloud-container-identifiers:
+          - iCloud.com.onevault.sync
+        com.apple.developer.icloud-services:
+          - CloudKit
+        com.apple.developer.authentication-services.autofill-credential-provider: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.onevault.app
+        INFOPLIST_KEY_CFBundleDisplayName: OneVault
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../Frameworks"
+
+  OneVaultAutoFill:
+    type: app-extension
+    supportedDestinations: [iOS, macOS]
+    sources:
+      - path: Generated/vault_ffi.swift
+      - path: Shared/Security
+      - path: AutoFillExtension
+    dependencies:
+      - framework: Frameworks/OneVaultFFI.xcframework
+        embed: false
+    entitlements:
+      path: OneVaultAutoFill.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.application-groups:
+          - group.com.onevault.shared
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.onevault.shared
+        com.apple.developer.authentication-services.autofill-credential-provider: true
+    info:
+      path: AutoFillExtension/Info.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui
+          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).CredentialProviderViewController"
+          ASCredentialProviderExtensionCapabilities:
+            ProvidesPasswords: true
+            ShowsConfigurationUI: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.onevault.app.autofill
+        INFOPLIST_KEY_CFBundleDisplayName: OneVault AutoFill
