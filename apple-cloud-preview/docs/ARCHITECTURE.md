@@ -101,3 +101,16 @@ flowchart TB
 2. **macOS 虚拟触控板模式（默认）**：单指滑动控制高清虚拟光标相对位移（支持 macOS `.onHover` / `NSTrackingArea` 悬停态），单指轻点左键，双指轻点或快捷按钮唤起原生 `NSMenu` 右键菜单，双指滑动映射为像素级平滑滚轮。
 3. **智能窗口聚焦（Window Auto-Fit）**：Mac 端通过 `AXUIElement` 上报活跃 `NSWindow` 归一化矩形，手机端一键放大裁剪聚焦到当前 App 窗口，避免小屏上看 4K 桌面字体过小。
 4. **原生输入法同步（IME Sync）**：点击「键盘输入」呼出手机自身软键盘输入中文/账号密码，一次性经 `CGEvent.keyboardSetUnicodeString` 或 `idb ui text` 注入。
+
+### 2.6 Ubuntu `x86_64` 零 Mac 混合后端（`--mode=simbox`）
+
+位于 `mac-worker/simbox_toolchain.go` 与 `deploy/linux-bootstrap/setup-ubuntu-simbox.sh`，通过严格的子进程边界调用 [`anshpay/simbox`](https://github.com/anshpay/simbox)（隔离底层 GPLv3 `x86sim`）：
+
+| 阶段 | Apple Silicon Mac 节点（`--mode=darwin`） | Ubuntu `x86_64` 节点（`--mode=simbox`） |
+| :--- | :--- | :--- |
+| **iOS 编译** | APFS `cp -c` + `xcodebuild -sdk iphonesimulator` | `simbox dev build`（Linux Swift + `xtool` 3.1 GiB 精简 SDK） |
+| **iOS 运行与休眠** | `xcrun simctl clone/boot` + `delete` | `simbox turbo thaw`（<300ms 零 CPU 唤醒，冷启动自动降级 `native create/boot`）+ 结束时 `turbo freeze` |
+| **iOS 画面与触控** | `ScreenCaptureKit` + `VideoToolbox` + `idb` | `simbox turbo serve`（H.264）+ `simbox native tap / type / pointer / rotate` |
+| **macOS 编译与运行** | Ad-Hoc `xcodebuild` + `tart` VM（SLA≤2） | `simbox vm wake --wait-ssh --pin`（~316ms QMP 唤醒 `reims-vgpu` KVM）+ 完成后立即 `vm standby` 释放 CPU |
+| **适用场景** | 复杂存量 `.xcodeproj`、对外商用 SaaS 与 Apple SLA 合规生产 | 个人开发、内部测试与 AI 生成 SwiftUI App 的低成本 Ubuntu 单机闭环 |
+

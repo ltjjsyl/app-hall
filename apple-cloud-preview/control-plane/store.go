@@ -471,14 +471,24 @@ func (s *ControlStore) CreateSession(buildID string, now time.Time) (*protocol.P
 	var vw, vh int
 	if job.Platform == protocol.PlatformMacOS {
 		chosen.ActiveMacOSSlots++
-		sandboxID = "tart-vm-" + sessID
-		isolation = "tart-virtualization-vm"
 		vw, vh = 1280, 800
+		if chosen.Mode == protocol.WorkerModeSimbox {
+			sandboxID = "simbox-vm-" + sessID
+			isolation = "simbox-reims-kvm-vm"
+		} else {
+			sandboxID = "tart-vm-" + sessID
+			isolation = "tart-virtualization-vm"
+		}
 	} else {
 		chosen.ActiveIOSSlots++
-		sandboxID = "sim-udid-" + sessID
-		isolation = "simctl-process-clone"
 		vw, vh = 393, 852
+		if chosen.Mode == protocol.WorkerModeSimbox {
+			sandboxID = "simbox-ios-" + sessID
+			isolation = "simbox-x86sim-zero-vm"
+		} else {
+			sandboxID = "sim-udid-" + sessID
+			isolation = "simctl-process-clone"
+		}
 	}
 
 	exp := now.Add(time.Duration(s.cfg.DefaultMaxDurSec) * time.Second)

@@ -15,6 +15,8 @@
 | `mac-worker` | `TestDarwinToolchainCommandBuilders` | APFS `cp -c -R`、iOS 免签 `xcodebuild`、macOS Ad-Hoc `xcodebuild`、Tart 虚拟显示器设置及 `idb ui tap` 坐标映射 | PASS |
 | `mac-worker` | `TestSimulatedSandboxIOSAndMacOSInteractions` | iOS 点击/原生 IME 注入/Home 键切换 SpringBoard；macOS 虚拟触控板 `onHover` 命中、右键 `NSMenu` 与 `⌘N` 快捷键 | PASS |
 | `mac-worker` | `TestEndToEndAgentAndControlPlaneLoop` | 真实 HTTP + WS 闭环：提交新 macOS 构建 -> Worker 自动编译就绪 -> 手机端建立预览会话 -> 实时收到首帧 `FrameState` | PASS |
+| `mac-worker` | `TestSimboxToolchainCommandBuilders` | Ubuntu `simbox dev build` / `native create/boot/tap/type/rotate` / `turbo thaw/freeze/serve` / `vm wake/standby` 命令构造及防注入校验 | PASS |
+| `mac-worker` | `TestSimboxModeEndToEndWithMockRunner` | `--mode=simbox` 全链路闭环：iOS 零 VM 编译 -> 手机连接触发 thaw/fallback + `turbo serve` -> HID 触控透传 -> 结束触发 `turbo freeze`；macOS 路由 KVM `vm wake` -> `vm standby` | PASS |
 
 ---
 

@@ -88,11 +88,20 @@ function renderWorkers(workers) {
       const iosPct = w.max_ios_slots ? Math.round((w.active_ios_slots / w.max_ios_slots) * 100) : 0;
       const macPct = w.max_macos_slots ? Math.round((w.active_macos_slots / w.max_macos_slots) * 100) : 0;
       const macFull = w.active_macos_slots >= w.max_macos_slots;
+      const modeBadge =
+        w.mode === "simbox"
+          ? `<span class="tag tag-ready">Ubuntu simbox</span>`
+          : w.mode === "darwin"
+          ? `<span class="tag tag-ios">macOS Darwin</span>`
+          : `<span class="tag tag-macos">Simulated</span>`;
       return `
       <div class="worker-row" id="worker-card-${w.id}">
         <div>
-          <div class="worker-title">${escapeHTML(w.hostname || w.id)}</div>
-          <div class="worker-sub">${escapeHTML(w.chip)} · ${w.memory_gb}GB 统一内存 · Xcode ${escapeHTML(w.xcode_version)} · 模式: ${escapeHTML(w.mode)}</div>
+          <div class="worker-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span>${escapeHTML(w.hostname || w.id)}</span>
+            ${modeBadge}
+          </div>
+          <div class="worker-sub">${escapeHTML(w.chip)} · ${w.memory_gb}GB 内存 · SDK/Xcode ${escapeHTML(w.xcode_version)}</div>
         </div>
         <div class="quota-bars tabular">
           <div class="quota-box">

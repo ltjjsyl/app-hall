@@ -77,14 +77,21 @@ type BuildJob struct {
 	UpdatedAt       time.Time          `json:"updated_at"`
 }
 
-// WorkerNode describes an Apple Silicon physical Mac registered in the resource pool.
+// WorkerMode selects the execution engine on a build/preview worker node.
+const (
+	WorkerModeSimulated = "simulated" // Cross-platform in-memory interactive simulator for CI/UI testing
+	WorkerModeDarwin    = "darwin"    // Native Apple Silicon macOS host (APFS CoW + xcodebuild + simctl/Tart)
+	WorkerModeSimbox    = "simbox"    // Ubuntu x86_64 Linux host (simbox + x86sim/xtool zero-VM iOS + reims-vgpu KVM)
+)
+
+// WorkerNode describes a compute worker (Apple Silicon Mac or Ubuntu simbox host) registered in the pool.
 type WorkerNode struct {
 	ID               string    `json:"id"`
 	Hostname         string    `json:"hostname"`
-	Chip             string    `json:"chip"`          // e.g. "Apple M4 Pro (14-core CPU / 20-core GPU)"
+	Chip             string    `json:"chip"`          // e.g. "Apple M4 Pro" or "Ubuntu x86_64 + simbox (Vulkan)"
 	MemoryGB         int       `json:"memory_gb"`     // e.g. 64
-	XcodeVersion     string    `json:"xcode_version"` // e.g. "16.2"
-	Mode             string    `json:"mode"`          // "darwin" or "simulated"
+	XcodeVersion     string    `json:"xcode_version"` // e.g. "16.2" or "27.2 (xtool slim)"
+	Mode             string    `json:"mode"`          // "darwin", "simbox", or "simulated"
 	Address          string    `json:"address"`
 	MaxBuildSlots    int       `json:"max_build_slots"`
 	ActiveBuildSlots int       `json:"active_build_slots"`
