@@ -13,7 +13,7 @@
 ### 1.2 Mac 节点管理
 - `GET /api/v1/workers` — 列出所有已注册 Apple Silicon 节点及实时水位。
 - `POST /api/v1/workers/register` — 节点启动注册或心跳上报。若上报的 `max_macos_slots > 2`，控制面会强制钳制为 `2`。
-- `POST /api/v1/workers/{id}/poll` — 节点轮询领取待销毁沙箱列表（`stop_sandboxes`）、优先拉起的手机预览会话（`session_task`）或排队中的构建任务（`build_task`）。
+- `POST /api/v1/workers/{id}/poll` — 节点轮询领取待销毁沙箱列表（`stop_sandboxes`）、**原位热更新任务（`hot_reload_tasks`）**、优先拉起的手机预览会话（`session_task`）或排队中的构建任务（`build_task`）。
 
 ### 1.3 免签构建流水线
 - `GET /api/v1/builds` — 获取构建制品列表（按时间倒序）。
@@ -105,8 +105,45 @@
 | `text_input` | iOS & macOS | `text` | 手机原生软键盘批量文本注入（支持中文 IME） |
 | `system_action` | iOS & macOS | `action` (`home`\|`rotate`\|`shake`\|`focus_window`\|`ping`) | 设备物理按键、窗口聚焦开关与 RTT 心跳探针 |
 
-### 3.2 Mac 端下行消息
+### 3.2 服务端 / Worker 下行消息
 
-- `type = "frame_state"`：携带最新视口状态、活跃控件列表、macOS 虚拟光标位置、悬停控件 ID、`AXUIElement` 活跃窗口矩形（`focused_window`）、右键菜单状态及客户端时间戳回显（`ack_client_ts`，用于计算端到端 RTT）。
-- `type = "console_log"`：实时流式推送模拟器/沙箱 `os_log` 与标准输出日志。
-- `type = "session_event"`：会话连接就绪、空闲超时自动回收（`idle_timeout_reclaimed`）或主动结束通知。
+- `type = "frame_state"`：携带最新视口状态、活跃控件列表、版本号（`revision`）、提交哈希（`commit_sha`）、实时热更新主题覆写（`theme`: `accent_color` / `button_corner_radius` / `primary_button_label` / `dark_surface`）、macOS 虚拟光标位置、悬停控件 ID、`AXUIElement` 活跃窗口矩形（`focused_window`）、右键菜单状态及客户端时间戳回显（`ack_client_ts`，用于计算端到端 RTT）。
+- `type = "console_log"`：实时流式推送模拟器/沙箱 `os_log`、构建日志与云端改码自愈诊断日志。
+- `type = "session_event"`：会话生命周期与闭环进度事件，包括：
+  - `mac_streamer_connected`（Worker 流化连接就绪）
+  - `feedback_coding:<fbID>:<attempt>`（AI 正在第 N 轮改码）
+  - `feedback_verifying:<fbID>:<attempt>`（增量编译与自愈校验中）
+  - `hot_reloaded:v<rev>:<sha>:<fbID|rollback>`（原位热更新或回滚完成，不断线）
+  - `feedback_failed:<fbID>`（超出最大自愈次数）
+  - `idle_timeout_reclaimed` / `max_session_duration_reached` / `user_closed_preview`（沙箱已回收）
+
+---
+
+## 4. 核心环境变量与启动参数速查
+
+### 4.1 Control Plane (`control-plane`)
+
+| 环境变量 | CLI 参数 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `APPHALL_ADDR` | `-addr` | `:8090` | HTTP / WebSocket 监听地址 |
+| `APPHALL_PUBLIC_URL` | `-public-url` | `http://localhost:8090` | 生成手机扫码二维码与 PR 链接的公网基址 |
+| `APPHALL_WEB_DIR` | `-web-dir` | `./web` | Web 控制台与手机端 H5/PWA 静态目录 |
+| `LIVEKIT_URL` | `-livekit-url` | `ws://localhost:7880` | LiveKit WebRTC SFU 地址 |
+| `LIVEKIT_API_KEY` | `-livekit-key` | `APPHALL_LK_KEY` | LiveKit HS256 JWT 签发 Key |
+| `LIVEKIT_API_SECRET` | `-livekit-secret` | *(开发默认密钥)* | LiveKit HS256 JWT 签名密钥（生产环境务必覆盖） |
+| `APPHALL_LLM_BASE_URL` | — | *(空：启用内置 SwiftUI Patcher)* | OpenAI-Compatible LLM 网关地址（如 OpenAI / Gemini / DeepSeek / Ollama） |
+| `APPHALL_LLM_API_KEY` | — | *(空)* | 云端 AI 改码引擎 Bearer Token |
+| `APPHALL_LLM_MODEL` | — | `gpt-4o-mini` | 云端 AI 改码模型名称 |
+
+### 4.2 Compute Worker (`mac-worker`)
+
+| 环境变量 | CLI 参数 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `APPHALL_CONTROL_PLANE` | `-control-plane` | `http://localhost:8090` | 控制面地址 |
+| `MAC_WORKER_MODE` | `-mode` | `simulated` | 执行后端：`simulated` / `darwin`（物理 Mac） / `simbox`（Ubuntu `x86_64`） |
+| `MAC_WORKER_ID` | `-worker-id` | `mac-m4pro-node-01`（`simbox` 模式默认 `ubuntu-simbox-node-01`） | 节点唯一标识 |
+| `SIMBOX_BIN` | `-simbox-bin` | `simbox` | Ubuntu `simbox` CLI 路径 |
+| `SIMBOX_DEVICE` | `-simbox-device` | `iphone18` | `simbox` 预热零 VM iOS 模拟器名称 |
+| `SIMBOX_GPU` | `-simbox-gpu` | `auto` | `x86sim` Vulkan 渲染模式（`auto` 或纯 CPU `cpu`） |
+| `SIMBOX_VM` | `-simbox-vm` | `macos26` | `simbox vm` 316ms 秒醒 macOS KVM 客户机名 |
+

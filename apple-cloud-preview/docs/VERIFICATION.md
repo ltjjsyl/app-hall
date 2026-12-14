@@ -1,6 +1,6 @@
 # 自动化测试与端到端验证报告
 
-本文档记录 `apple-cloud-preview` 的全栈测试矩阵与实际验证结果，覆盖 Go 单元测试（含并发竞态检测）、Apple Silicon 原生交叉编译、7 阶段自动化 API/调度 E2E 验证，以及浏览器真实桌面/手机视口全链路交互验证。
+本文档记录 `apple-cloud-preview` 的全栈测试矩阵与实际验证结果，覆盖 Go 单元测试（含并发竞态检测）、Apple Silicon 原生交叉编译、8 阶段自动化 E2E 验证、GitHub Actions 三路云端验证（含 `macos-15` 原生 Swift 编译），以及 Playwright / 浏览器桌面与手机视口全链路交互验证。
 
 ---
 
@@ -49,35 +49,40 @@ GOOS=darwin GOARCH=arm64 go build ./control-plane/cmd/control-plane
 
 ## 4. GitHub Actions 云端自动化验证体系（`.github/workflows/apple-cloud-preview-ci.yml`）
 
-推送至 GitHub 或发起 PR 时自动并行执行 3 路验证作业（也支持在 GitHub Actions 页面手动 `workflow_dispatch` 触发）：
+推送至 GitHub 或发起 PR 时自动并行执行 3 路验证作业（也支持在 GitHub Actions 页面手动 `workflow_dispatch` 触发）。实测首轮运行 [Run #49196201998](https://github.com/ltjjsyl/app-hall/actions/runs/49196201998) 全部通过：
 
-1. **`go-race-and-closed-loop-e2e` (`ubuntu-latest`)**：Shell 脚本语法检查 + 完整 8 阶段 `./scripts/verify-e2e.sh`。
-2. **`swift-macos-streamer-build` (`macos-15`)**：在 GitHub 托管的 Apple Silicon macOS 15 环境中执行 `swift build -c release` 真实编译验证 `ScreenCaptureKit` + `VideoToolbox` + `CGEvent` / `AXUIElement` 原生流化器，并执行 `--help` / `--version` 烟雾校验。
-3. **`web-closed-loop-browser-verify` (`ubuntu-latest`)**：启动真实 `control-plane` + `mac-worker`，运行 [scripts/verify-browser.mjs](../scripts/verify-browser.mjs) 在无头 Chromium 桌面端（`1366×900`）与手机端（`390×844`）自动走通「打开预览 `v1` → 点击提意见开启编译报错自愈 → 自动原位热更新 `v2` → 查看 Unified Diff 与 PR 草案 → 回滚 `v1` → 桌面台核验闭环审计记录」，断言 0 控制台/页面报错。
+| GitHub Actions 作业 | 运行环境 | 验证内容 | 实测结果 |
+| :--- | :--- | :--- | :---: |
+| **`go-race-and-closed-loop-e2e`** | `ubuntu-latest` | 全部 Shell 脚本 `bash -n` 语法校验 + 完整 8 阶段 `./scripts/verify-e2e.sh` | **PASS (52s)** |
+| **`swift-macos-streamer-build`** | `macos-15` | Apple Silicon macOS 15 真实环境 `swift build -c release` 编译 `ScreenCaptureKit` + `VideoToolbox` + `CGEvent`/`AXUIElement` 原生流化器，并校验 `--help` / `--version` | **PASS (28s)** |
+| **`web-closed-loop-browser-verify`** | `ubuntu-latest` | 启动实时 `control-plane` + `mac-worker`，运行 [scripts/verify-browser.mjs](../scripts/verify-browser.mjs) 验证桌面台 + 手机端闭环流程，断言 0 控制台/页面报错 | **PASS (1m15s)** |
 
 ---
 
-## 4. 浏览器可视化与手机端视口交互验证
+## 5. 浏览器可视化与手机端视口交互验证
 
 在真实无头浏览器中分别以桌面视口（`1366×900`）与手机视口（`390×844`）执行完整用户流程，**控制台 0 报错（0 Console / Page Errors）**：
 
-1. **PC 构建与集群验证台（`http://localhost:8090/`，`1366×900`）**：
-   - 顶栏准确展示节点在线状态、iOS 8/8、macOS VM 2/2 与 0 活跃会话；右侧停靠区清晰渲染可扫 ISO SVG 二维码。
+1. **PC 构建与闭环控制台（`http://localhost:8090/`，`1366×900`）**：
+   - 顶栏准确展示节点在线状态、iOS 8/8、macOS VM 2/2 与 0 活跃会话；右侧停靠区清晰渲染可扫 ISO SVG 二维码；底部「云端反馈改码与热更新闭环记录」实时展示自愈轮次与可折叠 Diff。
    - 点击「立即云端极速构建」触发 `PulsePay iOS` 构建，自动完成并展示「制品就绪 · 免签包」与「✓ 构建算力已释放 · 按需扫码零空转」。
-2. **手机端 iOS Simulator 预览器（`/m.html?build=bld-ios-finpulse`，`390×844`）**：
-   - iOS 18.2 实时画面流畅渲染，无遮挡。
-   - 点击「键盘输入」输入中文文本「手机真机云测通过」，成功同步至应用内 `SwiftUI TextField`；展开「日志」抽屉可实时看到 `[Sandbox.Boot]`、`[ScreenCaptureKit]` 与 `[IME.TextInput]` 日志。
-   - 点击「Home」成功切至 iOS SpringBoard 主屏并可切回应用；点击「结束」成功销毁会话并释放槽位。
+2. **手机端 iOS Simulator 预览与反馈闭环（`/m.html?build=bld-ios-finpulse`，`390×844`）**：
+   - 实时渲染 iOS 18.2 画面，支持原生键盘输入同步、Home 切换 SpringBoard 及实时 `os_log` 抽屉。
+   - 点击「提意见」提交反馈并勾选「演示编译报错自愈」，不断线自动热更新至 `v2`（翡翠绿大圆角与新按钮文案），可在抽屉查看 Unified Diff、一键生成 PR 草案并原位回滚至 `v1`。
 3. **手机端 macOS Sequoia Tart VM 预览器（`/m.html?build=bld-mac-deskflow`，`390×844`）**：
-   - 自动切换为 macOS 专属操控界面（触控板光标 / 直触点按、右键菜单、窗口聚焦、底部 `⌘/⌥/⌃/Esc/Tab/⌘N/⌘W` 快捷栏）。
-   - 点击「⌘N 新建」成功在 macOS 应用内新增并聚焦第 3 个文档标签 `Canvas-3.flow`；点击「右键菜单」成功在画布中弹出原生 `AppKit.NSMenu` 右键菜单；点击「结束」干净回收 VM 槽位。
-4. **视觉细节优化**：针对浏览器巡检发现的按钮两行折行细节，已补充 `white-space: nowrap` 与紧凑内边距，确保 390px 窄屏与桌面停靠栏均为单行利落排版。
+   - 自动切换为 macOS 专属操控界面（触控板光标 / 直触点按、右键菜单、窗口聚焦、提意见改码及底部 `⌘/⌥/⌃/Esc/Tab/⌘N/⌘W` 快捷栏）。
+   - 点击「⌘N 新建」成功新增第 3 个标签 `Canvas-3.flow`；点击「右键菜单」弹出原生 `AppKit.NSMenu`；点击「结束」干净回收 VM 槽位。
 
 ---
 
-## 5. 一键复现命令
+## 6. 一键复现命令
 
 ```bash
 cd apple-cloud-preview
+
+# 运行 8 阶段 Go + API + 闭环自愈 E2E 验证
 ./scripts/verify-e2e.sh
+
+# 运行 Playwright 桌面 + 手机端闭环 UI 自动化验证（需先安装 playwright）
+VERIFY_BASE_URL=http://127.0.0.1:8090 node ./scripts/verify-browser.mjs
 ```

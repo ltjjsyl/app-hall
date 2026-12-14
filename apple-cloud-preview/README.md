@@ -136,11 +136,21 @@ cd apple-cloud-preview
      --control-plane=http://<CLOUD_HOST>:8090
    ```
 
+### 4. 接入真实大模型改码（可选，默认零 Key 开箱运行）
+
+控制面默认内置确定性 SwiftUI Patcher，不配置 API Key 即可跑通全闭环；如需接入真实大模型（OpenAI / Gemini OpenAI-Compat / DeepSeek / Ollama 等），启动 `control-plane` 时注入环境变量即可：
+
+```bash
+export APPHALL_LLM_BASE_URL="https://api.openai.com"
+export APPHALL_LLM_API_KEY="sk-..."
+export APPHALL_LLM_MODEL="gpt-4o-mini"
+```
+
 ---
 
 ## 详细技术文档索引
 
-- 架构设计与核心技术攻克：[docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
-- 分阶段实施计划与硬件容量评估：[docs/IMPLEMENTATION_PLAN.md](./docs/IMPLEMENTATION_PLAN.md)
-- REST API 与 HID 控制协议文档：[docs/API_PROTOCOL.md](./docs/API_PROTOCOL.md)
-- 自动化与交互验证报告：[docs/VERIFICATION.md](./docs/VERIFICATION.md)
+- 架构设计与全云端闭环详解：[docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
+- 分阶段实施计划、Xcode 最小安装集与硬件容量评估：[docs/IMPLEMENTATION_PLAN.md](./docs/IMPLEMENTATION_PLAN.md)
+- REST API、WebSocket 闭环事件与环境变量速查：[docs/API_PROTOCOL.md](./docs/API_PROTOCOL.md)
+- 自动化测试、GitHub Actions CI 与浏览器验证报告：[docs/VERIFICATION.md](./docs/VERIFICATION.md)
