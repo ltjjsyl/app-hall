@@ -136,11 +136,30 @@ cd apple-cloud-preview
      --control-plane=http://<CLOUD_HOST>:8090
    ```
 
-### 4. 接入真实大模型改码（可选，默认零 Key 开箱运行）
+### 4. 接入 Claude Code / Codex / Antigravity (反重力) 改码 Agent（可选，默认零 Key 开箱运行）
 
-控制面默认内置确定性 SwiftUI Patcher，不配置 API Key 即可跑通全闭环；如需接入真实大模型（OpenAI / Gemini OpenAI-Compat / DeepSeek / Ollama 等），启动 `control-plane` 时注入环境变量即可：
+控制面内置可插拔的多 Agent 调度器（支持手机端「提意见」弹窗按次切换，或通过 `APPHALL_CODER_PROVIDER` 设定默认引擎）：
 
 ```bash
+# 方式 A：Claude Code CLI（直接改多文件真实工程）
+export APPHALL_CODER_PROVIDER="claude-code"
+export APPHALL_CLAUDE_BIN="claude"           # 可选：APPHALL_CLAUDE_MODEL="claude-sonnet-4-5"
+
+# 方式 B：OpenAI Codex CLI (`codex exec --full-auto`)
+export APPHALL_CODER_PROVIDER="codex"
+export APPHALL_CODEX_BIN="codex"             # 可选：APPHALL_CODEX_MODEL="o4-mini"
+
+# 方式 C：Antigravity（反重力：支持 Bridge Webhook 或 CLI）
+export APPHALL_CODER_PROVIDER="antigravity"
+export APPHALL_ANTIGRAVITY_WEBHOOK="https://<your-antigravity-bridge>/v1/edit"
+export APPHALL_ANTIGRAVITY_TOKEN="<token>"   # 或改用本机 CLI: APPHALL_ANTIGRAVITY_BIN="antigravity"
+
+# 方式 D：Claude Native API（原生多模态，支持手机截图视觉排查）
+export APPHALL_CODER_PROVIDER="claude-api"
+export ANTHROPIC_API_KEY="sk-ant-..."
+
+# 方式 E：任意 OpenAI-Compatible API（OpenAI / Gemini / DeepSeek / Ollama）
+export APPHALL_CODER_PROVIDER="openai-compatible"
 export APPHALL_LLM_BASE_URL="https://api.openai.com"
 export APPHALL_LLM_API_KEY="sk-..."
 export APPHALL_LLM_MODEL="gpt-4o-mini"

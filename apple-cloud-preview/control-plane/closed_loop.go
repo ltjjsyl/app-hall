@@ -52,6 +52,7 @@ func (s *ControlStore) SubmitFeedback(ctx context.Context, req protocol.Feedback
 		annCopy = &ac
 	}
 
+	resolvedProvider := s.coder.ResolveProvider(req.CoderProvider)
 	fb := &protocol.FeedbackTask{
 		ID:           fbID,
 		SessionID:    req.SessionID,
@@ -61,14 +62,14 @@ func (s *ControlStore) SubmitFeedback(ctx context.Context, req protocol.Feedback
 		Branch:       branch,
 		Revision:     nextRev,
 		Status:       protocol.FeedbackReceived,
-		CoderBackend: s.coder.BackendName(),
+		CoderBackend: resolvedProvider,
 		Comment:      comment,
 		Annotation:   annCopy,
 		ElementID:    req.ElementID,
 		ElementLabel: req.ElementLabel,
 		RecentLogs:   append([]string(nil), req.RecentLogs...),
 		Logs: []string{
-			fmt.Sprintf("[feedback] Received mobile feedback %s for %s (target rev v%d): %q", fbID, build.AppName, nextRev, comment),
+			fmt.Sprintf("[feedback] Received mobile feedback %s for %s (target rev v%d, coder=%s): %q", fbID, build.AppName, nextRev, resolvedProvider, comment),
 		},
 		CreatedAt: now,
 		UpdatedAt: now,
@@ -90,9 +91,16 @@ func (s *ControlStore) SubmitFeedback(ctx context.Context, req protocol.Feedback
 	return &cp, nil
 }
 
+// ListCoderProviders returns all supported cloud coding agents (Claude Code, Codex, Antigravity, etc.)
+// along with host availability and the active default backend.
+func (s *ControlStore) ListCoderProviders() (string, []protocol.CoderProviderInfo) {
+	return s.coder.BackendName(), s.coder.ListProviders()
+}
+
 func (s *ControlStore) runClosedLoopPipeline(ctx context.Context, fbID, rootID string, req protocol.FeedbackRequest, baseURL string) {
 	maxAttempts := s.coder.MaxHealAttempts()
 	var lastStderr string
+	resolvedProvider := s.coder.ResolveProvider(req.CoderProvider)
 
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
 		s.mu.Lock()
@@ -113,7 +121,7 @@ func (s *ControlStore) runClosedLoopPipeline(ctx context.Context, fbID, rootID s
 		fb.Status = protocol.FeedbackCoding
 		fb.Attempts = attempt
 		fb.UpdatedAt = time.Now()
-		msg := fmt.Sprintf("[cloud-coder] Attempt %d/%d: analyzing feedback & generating SwiftUI patch (%s)", attempt, maxAttempts, s.coder.BackendName())
+		msg := fmt.Sprintf("[cloud-coder] Attempt %d/%d: analyzing feedback & generating SwiftUI patch (%s)", attempt, maxAttempts, resolvedProvider)
 		fb.Logs = append(fb.Logs, msg)
 		sessID := fb.SessionID
 		appName := fb.AppName

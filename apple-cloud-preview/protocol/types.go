@@ -302,11 +302,33 @@ const (
 	FeedbackFailed      FeedbackStatus = "failed"
 )
 
+// CoderProvider selects which cloud coding agent executes feedback-driven code modifications.
+const (
+	CoderProviderAuto         = "auto"              // Auto-detects best configured provider, falling back to builtin
+	CoderProviderClaudeCode   = "claude-code"       // Anthropic Claude Code CLI (`claude -p ... --output-format json`)
+	CoderProviderClaudeAPI    = "claude-api"        // Native Anthropic Messages API (`POST /v1/messages`, multimodal)
+	CoderProviderCodex        = "codex"             // OpenAI Codex CLI (`codex exec --full-auto`)
+	CoderProviderAntigravity  = "antigravity"       // Antigravity (反重力) CLI / Bridge Webhook adapter
+	CoderProviderOpenAICompat = "openai-compatible" // OpenAI / Gemini OpenAI-Compat / DeepSeek / Ollama HTTP API
+	CoderProviderBuiltin      = "builtin"           // Zero-key deterministic SwiftUI patcher (always available)
+)
+
+// CoderProviderInfo describes an available coding agent provider and its host readiness.
+type CoderProviderInfo struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Kind        string `json:"kind"` // "cli" | "http-api" | "cli-or-webhook" | "builtin"
+	Configured  bool   `json:"configured"`
+	Detail      string `json:"detail"`
+	Recommended bool   `json:"recommended,omitempty"`
+}
+
 // FeedbackRequest is submitted directly from the mobile previewer or web studio.
 type FeedbackRequest struct {
 	SessionID            string   `json:"session_id,omitempty"`
 	BuildID              string   `json:"build_id"`
 	Comment              string   `json:"comment"`
+	CoderProvider        string   `json:"coder_provider,omitempty"` // "auto" | "claude-code" | "claude-api" | "codex" | "antigravity" | "openai-compatible" | "builtin"
 	Annotation           *Rect    `json:"annotation,omitempty"`
 	ElementID            string   `json:"element_id,omitempty"`
 	ElementLabel         string   `json:"element_label,omitempty"`
@@ -329,7 +351,7 @@ type FeedbackTask struct {
 	CommitSHA      string            `json:"commit_sha,omitempty"`
 	Status         FeedbackStatus    `json:"status"`
 	Attempts       int               `json:"attempts"`
-	CoderBackend   string            `json:"coder_backend"` // "openai-compatible" | "builtin-swiftui-coder"
+	CoderBackend   string            `json:"coder_backend"` // e.g. "claude-code", "codex", "antigravity", "claude-api", "openai-compatible", "builtin-swiftui-coder"
 	Comment        string            `json:"comment"`
 	Annotation     *Rect             `json:"annotation,omitempty"`
 	ElementID      string            `json:"element_id,omitempty"`

@@ -45,8 +45,13 @@ async function main() {
     const initRev = await mobilePage.locator("#btn-rev-badge").textContent();
     if (initRev?.trim() !== "v1") throw new Error(`Expected initial revision v1, got ${initRev}`);
 
-    // Open Feedback Sheet, select preset + enable self-healing compile error simulation, submit!
+    // Open Feedback Sheet, verify Claude/Codex/Antigravity selector, select antigravity + self-healing, submit!
     await mobilePage.click("#btn-ios-feedback");
+    const optValues = await mobilePage.locator("#feedback-coder-provider option").evaluateAll((els) => els.map((e) => e.value));
+    for (const req of ["claude-code", "codex", "antigravity", "claude-api"]) {
+      if (!optValues.includes(req)) throw new Error(`Missing mobile coder provider option: ${req}`);
+    }
+    await mobilePage.selectOption("#feedback-coder-provider", "antigravity");
     await mobilePage.fill("#feedback-comment-input", "把主按钮改成翡翠绿大圆角，文案改为「立即确认」");
     await mobilePage.check("#feedback-simulate-heal");
     await mobilePage.click("#btn-feedback-submit");

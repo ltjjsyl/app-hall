@@ -93,6 +93,7 @@ function renderFeedbackLoops(items) {
           <div class="build-name-group">
             <span class="build-name">${escapeHTML(fb.app_name)} · v${fb.revision}</span>
             ${badge}
+            <span class="tag tag-ios">${escapeHTML(fb.coder_backend || "builtin")}</span>
             <span class="tag tag-macos">自愈校验 ${fb.attempts || 1} 轮</span>
           </div>
           <span class="mono" style="font-size:0.75rem;color:var(--text-tertiary)">${escapeHTML(fb.branch)}</span>

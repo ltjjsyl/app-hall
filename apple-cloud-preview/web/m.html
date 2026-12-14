@@ -114,7 +114,22 @@
   <!-- Mobile Closed-Loop Feedback Modal Sheet -->
   <div class="ime-sheet" id="feedback-sheet" hidden>
     <form class="ime-card" id="feedback-form">
-      <label for="feedback-comment-input">提交云端改码反馈（自动附带画面上下文与日志）</label>
+      <label for="feedback-comment-input">提交云端改码反馈（自动附带截图、控件树与日志）</label>
+      <div class="feedback-meta" style="margin-bottom:8px;">
+        <label for="feedback-coder-provider" style="margin:0;font-weight:600;color:var(--m-text);">改码 Agent：</label>
+        <select
+          id="feedback-coder-provider"
+          style="flex:1;padding:6px 9px;border-radius:7px;border:1px solid var(--m-border);background:var(--m-bg-shell);color:var(--m-text);font-size:0.78rem;"
+        >
+          <option value="auto">自动选择（按宿主机已配置优先）</option>
+          <option value="claude-code">Claude Code CLI (claude -p)</option>
+          <option value="codex">OpenAI Codex CLI (codex exec)</option>
+          <option value="antigravity">Antigravity (反重力 CLI / Webhook)</option>
+          <option value="claude-api">Claude Native API (支持截图多模态)</option>
+          <option value="openai-compatible">OpenAI / Gemini / DeepSeek 兼容 API</option>
+          <option value="builtin">内置 SwiftUI Patcher (零 Key 兜底)</option>
+        </select>
+      </div>
       <div class="feedback-presets">
         <button type="button" class="preset-chip" data-preset="把主按钮改成翡翠绿大圆角，文案改为「立即确认」">翡翠绿大圆角+改文案</button>
         <button type="button" class="preset-chip" data-preset="切换深色主题，主按钮改成琥珀橙">深色模式+琥珀橙</button>

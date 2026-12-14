@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -18,32 +19,88 @@ import (
 	"github.com/ltjjsyl/app-hall/apple-cloud-preview/protocol"
 )
 
-// Config configures the Cloud AI Coder Engine.
-// When LLMBaseURL and LLMAPIKey are provided, it calls any OpenAI-compatible
-// `/v1/chat/completions` endpoint (OpenAI, Gemini OpenAI-compat, DeepSeek, Ollama, etc.).
-// Otherwise it uses the built-in deterministic SwiftUI patcher so the full closed loop
-// runs out-of-the-box with zero external credentials.
+// Config configures the pluggable Cloud AI Coder Engine.
+// Supports:
+//   - `claude-code`        : Anthropic Claude Code CLI (`claude -p ... --output-format json`)
+//   - `claude-api`         : Native Anthropic Messages API (`ANTHROPIC_API_KEY`)
+//   - `codex`              : OpenAI Codex CLI (`codex exec --full-auto`)
+//   - `antigravity`        : Antigravity (反重力) Bridge Webhook or CLI (`APPHALL_ANTIGRAVITY_WEBHOOK` / `APPHALL_ANTIGRAVITY_BIN`)
+//   - `openai-compatible`  : Any OpenAI-compatible `/v1/chat/completions` endpoint
+//   - `builtin`            : Zero-key deterministic SwiftUI patcher (always available fallback)
 type Config struct {
-	LLMBaseURL      string
-	LLMAPIKey       string
-	LLMModel        string
+	DefaultProvider string // "auto" | "claude-code" | "claude-api" | "codex" | "antigravity" | "openai-compatible" | "builtin"
+	StrictProvider  bool   // When true, do not fall back to builtin if requested external agent fails
+
+	// Claude Code CLI & Native Anthropic Messages API
+	ClaudeCodeBin    string
+	ClaudeModel      string
+	AnthropicBaseURL string
+	AnthropicAPIKey  string
+
+	// OpenAI Codex CLI
+	CodexBin   string
+	CodexModel string
+
+	// Antigravity (反重力) CLI / Bridge Webhook
+	AntigravityBin     string
+	AntigravityWebhook string
+	AntigravityToken   string
+
+	// Generic OpenAI-Compatible HTTP API (OpenAI / Gemini / DeepSeek / Ollama)
+	LLMBaseURL string
+	LLMAPIKey  string
+	LLMModel   string
+
 	MaxHealAttempts int
 	WorkspaceRoot   string
 	HTTPClient      *http.Client
+	CommandRunner   CommandRunner
+	LookPath        func(file string) (string, error)
 }
 
 func DefaultConfig() Config {
+	provider := strings.ToLower(strings.TrimSpace(os.Getenv("APPHALL_CODER_PROVIDER")))
+	if provider == "" {
+		provider = protocol.CoderProviderAuto
+	}
 	model := os.Getenv("APPHALL_LLM_MODEL")
 	if model == "" {
 		model = "gpt-4o-mini"
 	}
+	claudeBin := os.Getenv("APPHALL_CLAUDE_BIN")
+	if claudeBin == "" {
+		claudeBin = "claude"
+	}
+	codexBin := os.Getenv("APPHALL_CODEX_BIN")
+	if codexBin == "" {
+		codexBin = "codex"
+	}
+	agBin := os.Getenv("APPHALL_ANTIGRAVITY_BIN")
+	if agBin == "" {
+		agBin = "antigravity"
+	}
+	anthropicURL := strings.TrimRight(os.Getenv("ANTHROPIC_BASE_URL"), "/")
+	if anthropicURL == "" {
+		anthropicURL = "https://api.anthropic.com"
+	}
+
 	return Config{
-		LLMBaseURL:      strings.TrimRight(os.Getenv("APPHALL_LLM_BASE_URL"), "/"),
-		LLMAPIKey:       os.Getenv("APPHALL_LLM_API_KEY"),
-		LLMModel:        model,
-		MaxHealAttempts: 3,
-		WorkspaceRoot:   filepath.Join(os.TempDir(), "apphall-cloud-workspaces"),
-		HTTPClient:      &http.Client{Timeout: 30 * time.Second},
+		DefaultProvider:    provider,
+		ClaudeCodeBin:      claudeBin,
+		ClaudeModel:        os.Getenv("APPHALL_CLAUDE_MODEL"),
+		AnthropicBaseURL:   anthropicURL,
+		AnthropicAPIKey:    os.Getenv("ANTHROPIC_API_KEY"),
+		CodexBin:           codexBin,
+		CodexModel:         os.Getenv("APPHALL_CODEX_MODEL"),
+		AntigravityBin:     agBin,
+		AntigravityWebhook: strings.TrimSpace(os.Getenv("APPHALL_ANTIGRAVITY_WEBHOOK")),
+		AntigravityToken:   strings.TrimSpace(os.Getenv("APPHALL_ANTIGRAVITY_TOKEN")),
+		LLMBaseURL:         strings.TrimRight(os.Getenv("APPHALL_LLM_BASE_URL"), "/"),
+		LLMAPIKey:          os.Getenv("APPHALL_LLM_API_KEY"),
+		LLMModel:           model,
+		MaxHealAttempts:    3,
+		WorkspaceRoot:      filepath.Join(os.TempDir(), "apphall-cloud-workspaces"),
+		HTTPClient:         &http.Client{Timeout: 45 * time.Second},
 	}
 }
 
@@ -67,9 +124,12 @@ type PatchOutput struct {
 	Overrides   protocol.UIThemeOverrides
 }
 
-// Engine synthesizes SwiftUI/AppKit patches from mobile preview feedback and supports self-healing retries.
+// Engine dispatches mobile preview feedback to Claude, Codex, Antigravity, OpenAI-compatible LLMs,
+// or the zero-key built-in SwiftUI patcher and supports self-healing compiler retries.
 type Engine struct {
-	cfg Config
+	cfg      Config
+	runCLI   CommandRunner
+	lookPath func(string) (string, error)
 }
 
 func NewEngine(cfg Config) *Engine {
@@ -77,20 +137,157 @@ func NewEngine(cfg Config) *Engine {
 		cfg.MaxHealAttempts = 3
 	}
 	if cfg.HTTPClient == nil {
-		cfg.HTTPClient = &http.Client{Timeout: 30 * time.Second}
+		cfg.HTTPClient = &http.Client{Timeout: 45 * time.Second}
 	}
-	return &Engine{cfg: cfg}
+	if cfg.DefaultProvider == "" {
+		cfg.DefaultProvider = protocol.CoderProviderAuto
+	}
+	runner := cfg.CommandRunner
+	if runner == nil {
+		runner = defaultCLIRunner
+	}
+	lp := cfg.LookPath
+	if lp == nil {
+		lp = exec.LookPath
+	}
+	return &Engine{
+		cfg:      cfg,
+		runCLI:   runner,
+		lookPath: lp,
+	}
 }
 
 func (e *Engine) MaxHealAttempts() int {
 	return e.cfg.MaxHealAttempts
 }
 
-func (e *Engine) BackendName() string {
-	if e.cfg.LLMBaseURL != "" && e.cfg.LLMAPIKey != "" {
-		return "openai-compatible"
+func (e *Engine) hasBinary(bin string) bool {
+	if e.cfg.CommandRunner != nil {
+		return true
 	}
-	return "builtin-swiftui-coder"
+	if strings.TrimSpace(bin) == "" {
+		return false
+	}
+	_, err := e.lookPath(bin)
+	return err == nil
+}
+
+// ListProviders reports all supported coding agents and whether each is ready on the current host.
+func (e *Engine) ListProviders() []protocol.CoderProviderInfo {
+	claudeBin := e.cfg.ClaudeCodeBin
+	if claudeBin == "" {
+		claudeBin = "claude"
+	}
+	codexBin := e.cfg.CodexBin
+	if codexBin == "" {
+		codexBin = "codex"
+	}
+	agBin := e.cfg.AntigravityBin
+	if agBin == "" {
+		agBin = "antigravity"
+	}
+
+	hasClaudeCLI := e.hasBinary(claudeBin)
+	hasClaudeAPI := e.cfg.AnthropicAPIKey != ""
+	hasCodexCLI := e.hasBinary(codexBin)
+	hasAntigravity := e.cfg.AntigravityWebhook != "" || e.hasBinary(agBin)
+	hasOpenAI := e.cfg.LLMBaseURL != "" && e.cfg.LLMAPIKey != ""
+
+	agDetail := "配置 APPHALL_ANTIGRAVITY_WEBHOOK 或安装 antigravity CLI 即可启用"
+	if e.cfg.AntigravityWebhook != "" {
+		agDetail = "已配置 Antigravity Bridge Webhook"
+	} else if e.hasBinary(agBin) {
+		agDetail = fmt.Sprintf("检测到本机 CLI: %s", agBin)
+	}
+
+	return []protocol.CoderProviderInfo{
+		{
+			ID:          protocol.CoderProviderClaudeCode,
+			Name:        "Claude Code CLI",
+			Kind:        "cli",
+			Configured:  hasClaudeCLI,
+			Recommended: true,
+			Detail:      ternary(hasClaudeCLI, fmt.Sprintf("检测到 %s，可直接在工作区修改多文件", claudeBin), "安装 claude CLI 或设置 APPHALL_CLAUDE_BIN 启用"),
+		},
+		{
+			ID:         protocol.CoderProviderCodex,
+			Name:       "OpenAI Codex CLI",
+			Kind:       "cli",
+			Configured: hasCodexCLI,
+			Detail:     ternary(hasCodexCLI, fmt.Sprintf("检测到 %s，支持 codex exec --full-auto", codexBin), "安装 codex CLI 或设置 APPHALL_CODEX_BIN 启用"),
+		},
+		{
+			ID:         protocol.CoderProviderAntigravity,
+			Name:       "Antigravity (反重力)",
+			Kind:       "cli-or-webhook",
+			Configured: hasAntigravity,
+			Detail:     agDetail,
+		},
+		{
+			ID:         protocol.CoderProviderClaudeAPI,
+			Name:       "Claude Native API (多模态)",
+			Kind:       "http-api",
+			Configured: hasClaudeAPI,
+			Detail:     ternary(hasClaudeAPI, "已配置 ANTHROPIC_API_KEY，支持手机截图视觉理解", "配置 ANTHROPIC_API_KEY 启用原生 /v1/messages"),
+		},
+		{
+			ID:         protocol.CoderProviderOpenAICompat,
+			Name:       "OpenAI / Gemini / DeepSeek 兼容 API",
+			Kind:       "http-api",
+			Configured: hasOpenAI,
+			Detail:     ternary(hasOpenAI, fmt.Sprintf("已连接 %s (%s)", e.cfg.LLMBaseURL, e.cfg.LLMModel), "配置 APPHALL_LLM_BASE_URL 与 APPHALL_LLM_API_KEY 启用"),
+		},
+		{
+			ID:         protocol.CoderProviderBuiltin,
+			Name:       "内置 SwiftUI Patcher (零 Key 兜底)",
+			Kind:       "builtin",
+			Configured: true,
+			Detail:     "零外部依赖开箱即用，支持中英文反馈与标准 Unified Diff",
+		},
+	}
+}
+
+// ResolveProvider determines the active coding agent for a given feedback request.
+func (e *Engine) ResolveProvider(requested string) string {
+	p := strings.ToLower(strings.TrimSpace(requested))
+	if p == "" || p == protocol.CoderProviderAuto {
+		p = strings.ToLower(strings.TrimSpace(e.cfg.DefaultProvider))
+	}
+	if p != "" && p != protocol.CoderProviderAuto {
+		return p
+	}
+
+	// Auto selection priority: configured Webhook/API/CLI -> builtin
+	if e.cfg.AntigravityWebhook != "" {
+		return protocol.CoderProviderAntigravity
+	}
+	if e.cfg.AnthropicAPIKey != "" {
+		return protocol.CoderProviderClaudeAPI
+	}
+	if e.cfg.LLMBaseURL != "" && e.cfg.LLMAPIKey != "" {
+		return protocol.CoderProviderOpenAICompat
+	}
+	if e.cfg.CommandRunner == nil {
+		if e.hasBinary(e.cfg.ClaudeCodeBin) {
+			return protocol.CoderProviderClaudeCode
+		}
+		if e.hasBinary(e.cfg.CodexBin) {
+			return protocol.CoderProviderCodex
+		}
+		if e.hasBinary(e.cfg.AntigravityBin) {
+			return protocol.CoderProviderAntigravity
+		}
+	}
+	return protocol.CoderProviderBuiltin
+}
+
+// BackendName returns the currently resolved default backend name.
+func (e *Engine) BackendName() string {
+	resolved := e.ResolveProvider("")
+	if resolved == protocol.CoderProviderBuiltin {
+		return "builtin-swiftui-coder"
+	}
+	return resolved
 }
 
 // GeneratePatch translates mobile feedback (+ optional compiler stderr during self-healing)
@@ -102,21 +299,77 @@ func (e *Engine) GeneratePatch(ctx context.Context, in PatchInput) (PatchOutput,
 	}
 	beforeSrc := RenderSwiftUISource(in.AppName, in.Platform, baseTheme, maxInt(1, in.Revision-1))
 
-	var nextTheme protocol.UIThemeOverrides
-	var summary string
-	backend := e.BackendName()
-
-	if backend == "openai-compatible" {
-		llmTheme, llmSummary, err := e.callOpenAICompatible(ctx, in, baseTheme, beforeSrc)
-		if err == nil {
-			nextTheme = mergeTheme(baseTheme, llmTheme)
-			summary = llmSummary
-		} else {
-			// Graceful fallback if external LLM endpoint is unreachable
-			backend = "builtin-swiftui-coder (llm-fallback)"
-			nextTheme, summary = synthesizeDeterministicPatch(in, baseTheme)
+	// Materialize baseline workspace file before invoking CLI agents so they edit real code on disk.
+	var workspaceDir, swiftFile string
+	if e.cfg.WorkspaceRoot != "" && in.Feedback.BuildID != "" {
+		workspaceDir = filepath.Join(e.cfg.WorkspaceRoot, sanitizePathSegment(in.Feedback.BuildID))
+		sourcesDir := filepath.Join(workspaceDir, "Sources")
+		if err := os.MkdirAll(sourcesDir, 0o755); err == nil {
+			swiftFile = filepath.Join(sourcesDir, "ContentView.swift")
+			_ = os.WriteFile(swiftFile, []byte(beforeSrc), 0o644)
 		}
-	} else {
+	}
+
+	provider := e.ResolveProvider(in.Feedback.CoderProvider)
+	var (
+		nextTheme   protocol.UIThemeOverrides
+		summary     string
+		customSrc   string
+		customDiff  string
+		backend     = provider
+		providerErr error
+	)
+
+	switch provider {
+	case protocol.CoderProviderClaudeCode:
+		prompt := buildAgentPrompt(in, workspaceDir)
+		cmd, err := BuildClaudeCodeCommand(e.cfg, workspaceDir, prompt)
+		if err != nil {
+			providerErr = err
+		} else {
+			nextTheme, summary, customSrc, providerErr = e.executeCLICoder(ctx, provider, workspaceDir, swiftFile, cmd, in, baseTheme, beforeSrc)
+		}
+
+	case protocol.CoderProviderCodex:
+		prompt := buildAgentPrompt(in, workspaceDir)
+		cmd, err := BuildCodexCommand(e.cfg, workspaceDir, prompt)
+		if err != nil {
+			providerErr = err
+		} else {
+			nextTheme, summary, customSrc, providerErr = e.executeCLICoder(ctx, provider, workspaceDir, swiftFile, cmd, in, baseTheme, beforeSrc)
+		}
+
+	case protocol.CoderProviderAntigravity:
+		if e.cfg.AntigravityWebhook != "" {
+			backend = "antigravity-webhook"
+			nextTheme, summary, customSrc, customDiff, providerErr = e.callAntigravityWebhook(ctx, workspaceDir, in, baseTheme, beforeSrc)
+		} else {
+			prompt := buildAgentPrompt(in, workspaceDir)
+			cmd, err := BuildAntigravityCommand(e.cfg, workspaceDir, prompt)
+			if err != nil {
+				providerErr = err
+			} else {
+				backend = "antigravity-cli"
+				nextTheme, summary, customSrc, providerErr = e.executeCLICoder(ctx, provider, workspaceDir, swiftFile, cmd, in, baseTheme, beforeSrc)
+			}
+		}
+
+	case protocol.CoderProviderClaudeAPI:
+		nextTheme, summary, providerErr = e.callClaudeAPI(ctx, in, baseTheme, beforeSrc)
+
+	case protocol.CoderProviderOpenAICompat:
+		nextTheme, summary, providerErr = e.callOpenAICompatible(ctx, in, baseTheme, beforeSrc)
+
+	default:
+		backend = "builtin-swiftui-coder"
+		nextTheme, summary = synthesizeDeterministicPatch(in, baseTheme)
+	}
+
+	if providerErr != nil {
+		if e.cfg.StrictProvider {
+			return PatchOutput{}, providerErr
+		}
+		backend = fmt.Sprintf("%s (fallback: builtin)", provider)
 		nextTheme, summary = synthesizeDeterministicPatch(in, baseTheme)
 	}
 
@@ -124,16 +377,19 @@ func (e *Engine) GeneratePatch(ctx context.Context, in PatchInput) (PatchOutput,
 		summary = summary + "（已读取编译 stderr 自动自愈修复）"
 	}
 
-	afterSrc := RenderSwiftUISource(in.AppName, in.Platform, nextTheme, in.Revision)
-	diff := BuildUnifiedDiff("Sources/ContentView.swift", beforeSrc, afterSrc)
+	afterSrc := customSrc
+	if afterSrc == "" {
+		afterSrc = RenderSwiftUISource(in.AppName, in.Platform, nextTheme, in.Revision)
+	}
+	diff := customDiff
+	if diff == "" {
+		diff = BuildUnifiedDiff("Sources/ContentView.swift", beforeSrc, afterSrc)
+	}
 	commitSHA := computeCommitSHA(in.AppName, in.Revision, afterSrc)
 
-	// Persist the updated SwiftUI source into the cloud workspace if configured.
-	if e.cfg.WorkspaceRoot != "" && in.Feedback.BuildID != "" {
-		wsDir := filepath.Join(e.cfg.WorkspaceRoot, sanitizePathSegment(in.Feedback.BuildID), "Sources")
-		if err := os.MkdirAll(wsDir, 0o755); err == nil {
-			_ = os.WriteFile(filepath.Join(wsDir, "ContentView.swift"), []byte(afterSrc), 0o644)
-		}
+	// Persist final SwiftUI source into the cloud workspace.
+	if swiftFile != "" {
+		_ = os.WriteFile(swiftFile, []byte(afterSrc), 0o644)
 	}
 
 	return PatchOutput{
@@ -157,7 +413,7 @@ func BuildPRDraft(fb protocol.FeedbackTask, previewURL string) *protocol.PRDraft
 	if fb.ElementID != "" {
 		b.WriteString(fmt.Sprintf("- **命中控件**: `%s` (%s)\n", fb.ElementID, fb.ElementLabel))
 	}
-	b.WriteString(fmt.Sprintf("- **改码引擎**: `%s`（构建校验轮次: %d）\n", fb.CoderBackend, fb.Attempts))
+	b.WriteString(fmt.Sprintf("- **改码 Agent**: `%s`（构建校验轮次: %d）\n", fb.CoderBackend, fb.Attempts))
 	b.WriteString(fmt.Sprintf("- **改动说明**: %s\n", fb.Summary))
 	if previewURL != "" {
 		b.WriteString(fmt.Sprintf("- **手机端扫码/直连验收链接**: %s\n", previewURL))
@@ -230,7 +486,6 @@ func synthesizeDeterministicPatch(in PatchInput, base protocol.UIThemeOverrides)
 	lower := strings.ToLower(raw)
 	var changes []string
 
-	// Color intent detection (Chinese & English)
 	switch {
 	case strings.Contains(raw, "绿") || strings.Contains(lower, "green") || strings.Contains(lower, "emerald"):
 		next.AccentColor = "#10b981"
@@ -246,7 +501,6 @@ func synthesizeDeterministicPatch(in PatchInput, base protocol.UIThemeOverrides)
 		changes = append(changes, "主色调调整为天海蓝 (#0284c7)")
 	}
 
-	// Surface appearance toggle
 	if strings.Contains(raw, "深色") || strings.Contains(raw, "暗黑") || strings.Contains(raw, "夜间") || strings.Contains(lower, "dark") {
 		next.DarkSurface = true
 		changes = append(changes, "启用深色界面主题 (Dark Mode)")
@@ -255,7 +509,6 @@ func synthesizeDeterministicPatch(in PatchInput, base protocol.UIThemeOverrides)
 		changes = append(changes, "切换为浅色界面主题 (Light Mode)")
 	}
 
-	// Corner radius adjustment
 	if strings.Contains(raw, "胶囊") || strings.Contains(raw, "大圆角") || strings.Contains(raw, "圆角") || strings.Contains(lower, "pill") || strings.Contains(lower, "round") {
 		next.ButtonCornerRadius = 24
 		changes = append(changes, "按钮圆角增大至 24pt 胶囊样式")
@@ -264,7 +517,6 @@ func synthesizeDeterministicPatch(in PatchInput, base protocol.UIThemeOverrides)
 		changes = append(changes, "按钮圆角收敛为 4pt 锐利样式")
 	}
 
-	// Primary button label extraction
 	if m := quotedTextRe.FindStringSubmatch(raw); len(m) == 2 {
 		next.PrimaryButtonLabel = m[1]
 		changes = append(changes, fmt.Sprintf("主按钮文案更新为「%s」", m[1]))
@@ -273,12 +525,10 @@ func synthesizeDeterministicPatch(in PatchInput, base protocol.UIThemeOverrides)
 		changes = append(changes, fmt.Sprintf("主按钮文案更新为「%s」", m[1]))
 	}
 
-	// Always reflect revision and feedback intent in status banner & note
 	next.CustomNote = fmt.Sprintf("v%d 已按反馈优化: %s", in.Revision, truncateRunes(raw, 28))
 	next.TitleBanner = fmt.Sprintf("v%d Cloud Hot-Reloaded • %s", in.Revision, truncateRunes(raw, 24))
 
 	if len(changes) == 0 {
-		// Default visible polish if feedback was general (e.g. "优化交互手感" / "修复点击响应")
 		next.AccentColor = "#0d9488"
 		next.ButtonCornerRadius = 18
 		changes = append(changes, fmt.Sprintf("根据反馈「%s」优化控件样式与交互响应", truncateRunes(raw, 24)))
@@ -388,6 +638,9 @@ func BuildUnifiedDiff(filename, before, after string) string {
 }
 
 func (e *Engine) callOpenAICompatible(ctx context.Context, in PatchInput, base protocol.UIThemeOverrides, currentSrc string) (protocol.UIThemeOverrides, string, error) {
+	if e.cfg.LLMBaseURL == "" || e.cfg.LLMAPIKey == "" {
+		return base, "", fmt.Errorf("APPHALL_LLM_BASE_URL and APPHALL_LLM_API_KEY not configured")
+	}
 	systemPrompt := `You are a SwiftUI cloud coding agent. Given mobile preview feedback, hit UI element metadata, recent os_log lines, and optional compiler stderr, return ONLY a valid JSON object with keys: {"summary": string, "accent_color": "#rrggbb", "button_corner_radius": integer, "primary_button_label": string, "title_banner": string, "dark_surface": boolean, "custom_note": string}.`
 
 	userPrompt := fmt.Sprintf("App: %s (%s)\nFeedback: %s\nTarget Element: %s (%s)\nRecent Logs: %s\nPrevious Compiler Stderr: %s\nCurrent SwiftUI Source:\n%s",
@@ -443,48 +696,15 @@ func (e *Engine) callOpenAICompatible(ctx context.Context, in PatchInput, base p
 		return protocol.UIThemeOverrides{}, "", fmt.Errorf("empty llm choices")
 	}
 
-	content := strings.TrimSpace(completion.Choices[0].Message.Content)
-	content = strings.TrimPrefix(content, "```json")
-	content = strings.TrimPrefix(content, "```")
-	content = strings.TrimSuffix(content, "```")
-	content = strings.TrimSpace(content)
-
-	var parsed struct {
-		Summary            string `json:"summary"`
-		AccentColor        string `json:"accent_color"`
-		ButtonCornerRadius int    `json:"button_corner_radius"`
-		PrimaryButtonLabel string `json:"primary_button_label"`
-		TitleBanner        string `json:"title_banner"`
-		DarkSurface        *bool  `json:"dark_surface"`
-		CustomNote         string `json:"custom_note"`
+	parsed, ok := parseFlexibleAgentJSON(completion.Choices[0].Message.Content)
+	if !ok {
+		return protocol.UIThemeOverrides{}, "", fmt.Errorf("invalid json from llm")
 	}
-	if err := json.Unmarshal([]byte(content), &parsed); err != nil {
-		return protocol.UIThemeOverrides{}, "", err
+	summary := parsed.Summary
+	if summary == "" {
+		summary = "LLM 已根据手机端反馈自动更新 SwiftUI 代码"
 	}
-
-	out := base
-	if parsed.AccentColor != "" {
-		out.AccentColor = parsed.AccentColor
-	}
-	if parsed.ButtonCornerRadius > 0 {
-		out.ButtonCornerRadius = parsed.ButtonCornerRadius
-	}
-	if parsed.PrimaryButtonLabel != "" {
-		out.PrimaryButtonLabel = parsed.PrimaryButtonLabel
-	}
-	if parsed.TitleBanner != "" {
-		out.TitleBanner = parsed.TitleBanner
-	}
-	if parsed.DarkSurface != nil {
-		out.DarkSurface = *parsed.DarkSurface
-	}
-	if parsed.CustomNote != "" {
-		out.CustomNote = parsed.CustomNote
-	}
-	if parsed.Summary == "" {
-		parsed.Summary = "LLM 已根据手机端反馈自动更新 SwiftUI 代码"
-	}
-	return out, parsed.Summary, nil
+	return applyParsedJSONToTheme(base, parsed), summary, nil
 }
 
 func computeCommitSHA(appName string, rev int, src string) string {
@@ -517,6 +737,13 @@ func truncateRunes(s string, maxLen int) string {
 
 func maxInt(a, b int) int {
 	if a > b {
+		return a
+	}
+	return b
+}
+
+func ternary(cond bool, a, b string) string {
+	if cond {
 		return a
 	}
 	return b

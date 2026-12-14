@@ -119,11 +119,20 @@ echo "PASS: iOS Simulator session ${IOS_S1_ID} allocated concurrently with valid
 
 echo ""
 echo "=================================================================="
-echo "[6/8] Verifying Closed-Loop Feedback -> Self-Heal -> Hot Reload -> PR"
+echo "[6/8] Verifying Multi-Agent Coders & Closed-Loop Self-Heal -> Hot Reload"
 echo "=================================================================="
+CODERS_JSON=$(curl -fsS "${BASE_URL}/api/v1/coders")
+for pid in claude-code codex antigravity claude-api openai-compatible builtin; do
+  if ! echo "${CODERS_JSON}" | jq -e ".providers[] | select(.id == \"${pid}\")" >/dev/null; then
+    echo "FAIL: Missing expected coder provider '${pid}' in /api/v1/coders" >&2
+    exit 1
+  fi
+done
+echo "PASS: /api/v1/coders exposes claude-code, codex, antigravity, claude-api, openai-compatible & builtin."
+
 FB_CREATED=$(curl -fsS -X POST "${BASE_URL}/api/v1/feedback" \
   -H "Content-Type: application/json" \
-  -d "{\"session_id\":\"${IOS_S1_ID}\",\"build_id\":\"${BUILD_ID}\",\"comment\":\"把主按钮改成翡翠绿大圆角，文案改为「立即确认」\",\"element_id\":\"btn_pulse_action\",\"simulate_compile_error\":true}")
+  -d "{\"session_id\":\"${IOS_S1_ID}\",\"build_id\":\"${BUILD_ID}\",\"coder_provider\":\"claude-code\",\"comment\":\"把主按钮改成翡翠绿大圆角，文案改为「立即确认」\",\"element_id\":\"btn_pulse_action\",\"simulate_compile_error\":true}")
 FB_ID=$(echo "${FB_CREATED}" | jq -r '.id')
 echo "Submitted Feedback ID: ${FB_ID} (with simulated compile error to exercise AI self-healing)"
 

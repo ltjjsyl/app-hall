@@ -44,15 +44,18 @@
 - `GET /api/v1/sessions/{id}` — 查询会话详情（含 `livekit_url`、`livekit_room`、`livekit_token`、`relay_ws_path`）。
 - `DELETE /api/v1/sessions/{id}` — 主动结束预览，立即释放槽位并向对应 `mac-worker` 下发沙箱销毁指令。
 
-### 1.5 云端反馈改码、原位热更新、版本回滚与 PR 草案
-- `GET /api/v1/feedback` — 获取所有闭环反馈迭代记录（含 Unified Diff、自愈编译轮次与 PR 草案）。
-- `POST /api/v1/feedback` — 从手机预览器或 Web 控制台提交修改意见，触发「AI 改码 → 增量编译自愈 → 原位热更新」全自动闭环：
+### 1.5 云端反馈改码（Claude / Codex / Antigravity）、原位热更新、回滚与 PR 草案
+- `GET /api/v1/coders` — 查询所有已支持的云端改码 Agent（`claude-code`、`codex`、`antigravity`、`claude-api`、`openai-compatible`、`builtin`）及当前宿主机就绪状态。
+- `GET /api/v1/feedback` — 获取所有闭环反馈迭代记录（含 Unified Diff、使用的 `coder_backend`、自愈编译轮次与 PR 草案）。
+- `POST /api/v1/feedback` — 从手机预览器或 Web 控制台提交修改意见，支持按次指定 `coder_provider` 并附带手机画布截图，触发「AI 改码 → 增量编译自愈 → 原位热更新」闭环：
   ```json
   {
     "session_id": "ses-a1b2c3d4",
     "build_id": "bld-ios-finpulse",
+    "coder_provider": "claude-code",
     "comment": "把主按钮改成翡翠绿大圆角，文案改为「立即确认」",
     "element_id": "btn_pulse_action",
+    "screenshot_data_url": "data:image/png;base64,...",
     "simulate_compile_error": false
   }
   ```
@@ -131,9 +134,15 @@
 | `LIVEKIT_URL` | `-livekit-url` | `ws://localhost:7880` | LiveKit WebRTC SFU 地址 |
 | `LIVEKIT_API_KEY` | `-livekit-key` | `APPHALL_LK_KEY` | LiveKit HS256 JWT 签发 Key |
 | `LIVEKIT_API_SECRET` | `-livekit-secret` | *(开发默认密钥)* | LiveKit HS256 JWT 签名密钥（生产环境务必覆盖） |
+| `APPHALL_CODER_PROVIDER` | — | `auto` | 默认改码 Agent：`auto` / `claude-code` / `codex` / `antigravity` / `claude-api` / `openai-compatible` / `builtin` |
+| `APPHALL_CLAUDE_BIN` / `APPHALL_CLAUDE_MODEL` | — | `claude` / *(默认)* | Claude Code CLI 路径与模型名 |
+| `ANTHROPIC_API_KEY` / `ANTHROPIC_BASE_URL` | — | *(空)* / `https://api.anthropic.com` | Claude 原生多模态 `/v1/messages` API 密钥与地址 |
+| `APPHALL_CODEX_BIN` / `APPHALL_CODEX_MODEL` | — | `codex` / *(默认)* | OpenAI Codex CLI 路径与模型名 |
+| `APPHALL_ANTIGRAVITY_WEBHOOK` / `APPHALL_ANTIGRAVITY_TOKEN` | — | *(空)* | Antigravity (反重力) Bridge Webhook 与 Bearer Token |
+| `APPHALL_ANTIGRAVITY_BIN` | — | `antigravity` | Antigravity (反重力) 本机 CLI 路径 |
 | `APPHALL_LLM_BASE_URL` | — | *(空：启用内置 SwiftUI Patcher)* | OpenAI-Compatible LLM 网关地址（如 OpenAI / Gemini / DeepSeek / Ollama） |
-| `APPHALL_LLM_API_KEY` | — | *(空)* | 云端 AI 改码引擎 Bearer Token |
-| `APPHALL_LLM_MODEL` | — | `gpt-4o-mini` | 云端 AI 改码模型名称 |
+| `APPHALL_LLM_API_KEY` | — | *(空)* | OpenAI-Compatible Bearer Token |
+| `APPHALL_LLM_MODEL` | — | `gpt-4o-mini` | OpenAI-Compatible 模型名称 |
 
 ### 4.2 Compute Worker (`mac-worker`)
 

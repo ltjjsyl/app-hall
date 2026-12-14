@@ -16,7 +16,13 @@
 | `mac-worker` | `TestSimulatedSandboxIOSAndMacOSInteractions` | iOS 点击/原生 IME 注入/Home 键切换 SpringBoard；macOS 虚拟触控板 `onHover` 命中、右键 `NSMenu` 与 `⌘N` 快捷键 | PASS |
 | `mac-worker` | `TestEndToEndAgentAndControlPlaneLoop` | 真实 HTTP + WS 闭环：提交新 macOS 构建 -> Worker 自动编译就绪 -> 手机端建立预览会话 -> 实时收到首帧 `FrameState` | PASS |
 | `coder-agent` | `TestDeterministicSwiftUIPatcherAndUnifiedDiff` | 中文/英文反馈解析（翡翠绿、24pt 圆角、深色模式、按钮改文案）、SwiftUI 源码更新与标准 Unified Diff 生成 | PASS |
+| `coder-agent` | `TestProviderCommandBuilders` | Claude Code (`claude -p`), OpenAI Codex (`codex exec --full-auto`), Antigravity CLI 命令构造与 `-` 前缀防注入校验 | PASS |
+| `coder-agent` | `TestClaudeCodeCLIRunnerAndRealWorkspaceDiff` | Claude Code CLI 在云端工作区直接修改 `Sources/ContentView.swift`，自动提取真实磁盘 Diff 并同步手机热更新主题 | PASS |
+| `coder-agent` | `TestCodexCLIRunnerWithSelfHealingStderr` | Codex CLI 在自愈重试时接收 `CompilerStderr` 并输出修复后的深色主题补丁 | PASS |
+| `coder-agent` | `TestNativeAnthropicClaudeAPI` | 原生 Anthropic `/v1/messages` 请求头（`x-api-key`、`anthropic-version`）与手机截图 Base64 多模态图像块传输 | PASS |
+| `coder-agent` | `TestAntigravityWebhookAndCLIBridge` | Antigravity（反重力）双模式验证：HTTP Bridge Webhook（带 Bearer Token 与 `workspace_dir`）及本机 CLI 模式 | PASS |
 | `coder-agent` | `TestOpenAICompatibleLLMClient` | 真实 HTTP 调测 OpenAI-Compatible `/v1/chat/completions` 接口与编译 `stderr` 自愈回传 | PASS |
+| `coder-agent` | `TestListProvidersReadiness` | 校验 `ListProviders()` 正确探测并返回 6 类改码 Agent 就绪状态 | PASS |
 | `mac-worker` | `TestClosedLoopSelfHealingHotReloadAndRollback` | 完整云端闭环：手机 WS 保持不断线 -> 提交反馈（注入首轮编译报错）-> AI 2 轮自愈编译通过 -> 原位热更新 `v2`（`#10b981`）-> PR 草案 -> 原位回滚 `v1` | PASS |
 | `mac-worker` | `TestSimboxToolchainCommandBuilders` | Ubuntu `simbox dev build` / `native create/boot/tap/type/rotate` / `turbo thaw/freeze/serve` / `vm wake/standby` 命令构造及防注入校验 | PASS |
 | `mac-worker` | `TestSimboxModeEndToEndWithMockRunner` | `--mode=simbox` 全链路闭环：iOS 零 VM 编译 -> 手机连接触发 thaw/fallback + `turbo serve` -> HID 触控透传 -> 结束触发 `turbo freeze`；macOS 路由 KVM `vm wake` -> `vm standby` | PASS |

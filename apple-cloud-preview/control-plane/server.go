@@ -90,6 +90,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/v1/sessions/{id}/rollback", s.handleRollbackSession)
 	s.mux.HandleFunc("GET /api/v1/sessions/{id}/ws", s.handleSessionWS)
 
+	s.mux.HandleFunc("GET /api/v1/coders", s.handleListCoders)
 	s.mux.HandleFunc("GET /api/v1/feedback", s.handleListFeedback)
 	s.mux.HandleFunc("POST /api/v1/feedback", s.handleSubmitFeedback)
 	s.mux.HandleFunc("GET /api/v1/feedback/{id}", s.handleGetFeedback)
@@ -330,6 +331,14 @@ func (s *Server) handleRollbackSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, rev)
+}
+
+func (s *Server) handleListCoders(w http.ResponseWriter, r *http.Request) {
+	activeDefault, providers := s.store.ListCoderProviders()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"default_provider": activeDefault,
+		"providers":        providers,
+	})
 }
 
 func (s *Server) handleListFeedback(w http.ResponseWriter, r *http.Request) {

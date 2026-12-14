@@ -394,14 +394,26 @@ async function submitFeedbackForm(e) {
   submitBtn.textContent = "已提交至云端 AI...";
 
   try {
+    let screenshotDataURL = "";
+    try {
+      const canvas = el("stream-viewport");
+      if (canvas && typeof canvas.toDataURL === "function") {
+        screenshotDataURL = canvas.toDataURL("image/png");
+      }
+    } catch {
+      // Ignore canvas export errors
+    }
+
     const payload = {
       session_id: session.id,
       build_id: session.build_id,
       comment,
+      coder_provider: el("feedback-coder-provider")?.value || "auto",
       element_id: lastHitElement?.id || "",
       element_label: lastHitElement?.label || "",
       annotation: lastHitElement?.bounds || null,
       recent_logs: recentLogBuffer.slice(-20),
+      screenshot_data_url: screenshotDataURL,
       simulate_compile_error: el("feedback-simulate-heal").checked,
     };
     const res = await fetch("/api/v1/feedback", {
