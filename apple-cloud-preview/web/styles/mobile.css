@@ -386,3 +386,113 @@ body.mobile-page {
   color: var(--m-text-dim);
   max-width: 300px;
 }
+
+/* Closed-Loop Feedback Banner & Sheets */
+.m-rev-badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: hsla(152, 72%, 40%, 0.22);
+  color: hsl(152, 75%, 72%);
+  cursor: pointer;
+  border: 1px solid hsla(152, 72%, 48%, 0.35);
+  flex-shrink: 0;
+}
+
+.loop-toast {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  right: 12px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: hsla(220, 20%, 12%, 0.94);
+  border: 1px solid hsla(152, 70%, 48%, 0.42);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+  font-size: 0.76rem;
+  color: var(--m-text);
+}
+
+.loop-toast[hidden] {
+  display: none !important;
+}
+
+.loop-toast-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.feedback-presets {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.preset-chip {
+  appearance: none;
+  border: 1px solid var(--m-border);
+  background: var(--m-bg-control);
+  color: var(--m-text);
+  font-size: 0.72rem;
+  padding: 5px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.preset-chip:hover {
+  border-color: hsl(211, 100%, 55%);
+}
+
+.feedback-textarea {
+  width: 100%;
+  min-height: 68px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--m-border);
+  background: var(--m-bg-shell);
+  color: var(--m-text);
+  font-size: 0.85rem;
+  resize: vertical;
+  margin-bottom: 10px;
+}
+
+.feedback-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.73rem;
+  color: var(--m-text-dim);
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.diff-pre {
+  margin: 0;
+  padding: 10px 12px;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  line-height: 1.5;
+  overflow: auto;
+  flex: 1;
+  color: hsl(210, 20%, 90%);
+  white-space: pre;
+}
+
+.rev-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--m-border);
+  overflow-x: auto;
+  flex-shrink: 0;
+}

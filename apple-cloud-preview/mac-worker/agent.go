@@ -60,6 +60,12 @@ func DefaultAgentConfig() AgentConfig {
 	}
 }
 
+type activeSandboxHandle struct {
+	sandbox *SimulatedSandbox
+	ws      *controlplane.WSConn
+	session protocol.PreviewSession
+}
+
 // Agent runs on each compute node (Apple Silicon Darwin, Ubuntu simbox, or simulated CI).
 type Agent struct {
 	cfg        AgentConfig
@@ -67,6 +73,7 @@ type Agent struct {
 	runCmd     CommandRunner
 	mu         sync.Mutex
 	cancels    map[string]context.CancelFunc // sandboxID -> cancel func
+	active     map[string]*activeSandboxHandle
 }
 
 func NewAgent(cfg AgentConfig) *Agent {
@@ -90,6 +97,7 @@ func NewAgent(cfg AgentConfig) *Agent {
 		},
 		runCmd:  runner,
 		cancels: make(map[string]context.CancelFunc),
+		active:  make(map[string]*activeSandboxHandle),
 	}
 }
 
@@ -162,6 +170,9 @@ func (a *Agent) pollOnce(ctx context.Context) {
 
 	for _, sbID := range tasks.StopSandboxes {
 		a.teardownSandbox(sbID)
+	}
+	for _, hr := range tasks.HotReloadTasks {
+		go a.applyHotReload(ctx, hr)
 	}
 	if tasks.SessionTask != nil {
 		sess := *tasks.SessionTask
@@ -509,6 +520,18 @@ func (a *Agent) runPreviewSession(parentCtx context.Context, sess protocol.Previ
 	}()
 
 	sandbox := NewSimulatedSandbox(sess)
+	a.mu.Lock()
+	a.active[sess.SandboxID] = &activeSandboxHandle{
+		sandbox: sandbox,
+		ws:      ws,
+		session: sess,
+	}
+	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		delete(a.active, sess.SandboxID)
+		a.mu.Unlock()
+	}()
 
 	// Send boot telemetry & prepare real backend runtime when running in simbox mode.
 	bootMsg := fmt.Sprintf("%s [Sandbox.Boot] Mounted %s in isolated %s (%s)",
@@ -639,15 +662,61 @@ func (a *Agent) bootSimboxSession(ctx context.Context, sess protocol.PreviewSess
 }
 
 func (a *Agent) decorateSimboxFrame(f *protocol.FrameState) {
+	hasCustomBanner := f.Theme != nil && f.Theme.TitleBanner != ""
 	if f.Platform == protocol.PlatformMacOS {
 		f.CaptureBackend = "reims-vgpu Vulkan Metal (KVM)"
 		f.EncoderCodec = "H.264 (simbox KVM 316ms wake)"
-		f.StatusBanner = "Ubuntu KVM • reims-vgpu Vulkan Metal • QMP Standby"
+		if !hasCustomBanner {
+			f.StatusBanner = "Ubuntu KVM • reims-vgpu Vulkan Metal • QMP Standby"
+		}
 	} else {
 		f.CaptureBackend = "x86sim Zero-VM (Vulkan Metal)"
 		f.EncoderCodec = "H.264 (simbox turbo serve)"
-		f.StatusBanner = "Ubuntu x86_64 • x86sim Zero-VM • xtool ARM64"
+		if !hasCustomBanner {
+			f.StatusBanner = "Ubuntu x86_64 • x86sim Zero-VM • xtool ARM64"
+		}
 	}
+}
+
+func (a *Agent) applyHotReload(ctx context.Context, task protocol.HotReloadTask) {
+	a.mu.Lock()
+	handle, ok := a.active[task.SandboxID]
+	a.mu.Unlock()
+	if !ok || handle == nil {
+		return
+	}
+
+	// Real backend in-place reinstall (no simulator delete / no VM teardown / no phone reconnect!)
+	switch a.cfg.WorkerNode.Mode {
+	case protocol.WorkerModeSimbox:
+		if handle.session.Platform == protocol.PlatformIOS {
+			projectDir := filepath.Join(a.cfg.Simbox.WorkspaceRoot, task.NewBuildID)
+			if plan, err := BuildSimboxNativeLifecycleCommands(a.cfg.Simbox, "", projectDir, ""); err == nil && len(plan.RunAppCmd) > 0 {
+				_, _ = a.runCmd(ctx, plan.RunAppCmd[0], plan.RunAppCmd[1:]...)
+			}
+		}
+	case protocol.WorkerModeDarwin:
+		if handle.session.Platform == protocol.PlatformIOS {
+			derivedDir := filepath.Join(a.cfg.Darwin.WorkspaceRoot, task.NewBuildID, "DerivedData")
+			appPath := ArtifactOutputPath(derivedDir, handle.session.AppName, handle.session.Platform)
+			plan := BuildSimctlLifecycleCommands(a.cfg.Darwin.BaseSimulatorUDID, task.SandboxID, appPath, handle.session.BundleID)
+			_, _ = a.runCmd(ctx, plan.InstallCmd[0], plan.InstallCmd[1:]...)
+			_, _ = a.runCmd(ctx, plan.LaunchCmd[0], plan.LaunchCmd[1:]...)
+		}
+	}
+
+	frame := handle.sandbox.ApplyHotReload(task)
+	if a.cfg.WorkerNode.Mode == protocol.WorkerModeSimbox {
+		a.decorateSimboxFrame(&frame)
+	}
+	_ = handle.ws.WriteJSON(protocol.WSMessage{
+		Type:  "frame_state",
+		Frame: &frame,
+	})
+	_ = handle.ws.WriteJSON(protocol.WSMessage{
+		Type:    "console_log",
+		LogLine: fmt.Sprintf("%s [HotReload] In-place switched to v%d (%s) — %s", time.Now().Format("15:04:05.000"), task.Revision, task.CommitSHA, task.Summary),
+	})
 }
 
 func (a *Agent) teardownSandbox(sandboxID string) {

@@ -102,15 +102,26 @@
         <div class="build-list" id="builds-container"></div>
       </section>
 
-      <!-- Section 3: Apple Silicon Mac Worker Resource Pool -->
+      <!-- Section 3: Hybrid Compute Resource Pool -->
       <section class="panel" aria-labelledby="heading-workers">
         <div class="panel-header">
           <div>
-            <h2 class="panel-title" id="heading-workers">Apple Silicon 算力节点与配额池</h2>
-            <p class="panel-desc">严格遵循 Apple macOS SLA：单台物理 Mac 并发运行最多 2 个 Tart macOS VM，同时可承载多路 iOS Simulator。</p>
+            <h2 class="panel-title" id="heading-workers">算力节点与配额池（Mac Darwin / Ubuntu simbox）</h2>
+            <p class="panel-desc">支持物理 Apple Silicon Mac 与 Ubuntu x86_64 simbox 混合接入；严格限制单机 macOS VM ≤ 2。</p>
           </div>
         </div>
         <div id="workers-container"></div>
+      </section>
+
+      <!-- Section 4: Cloud Closed-Loop Feedback & AI Patch Iterations -->
+      <section class="panel" aria-labelledby="heading-feedback-loop">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title" id="heading-feedback-loop">云端反馈改码与热更新闭环记录</h2>
+            <p class="panel-desc">手机端点击「提意见」后，云端自动改写 SwiftUI、增量编译自愈校验并原位热更新预览，支持查看 Unified Diff 与 PR 草案。</p>
+          </div>
+        </div>
+        <div class="build-list" id="feedback-container"></div>
       </section>
     </div>
 

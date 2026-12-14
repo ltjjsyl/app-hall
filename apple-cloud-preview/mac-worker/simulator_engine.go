@@ -33,6 +33,9 @@ type SimulatedSandbox struct {
 	openTabs      []string
 	activeDocTab  string
 	statusBanner  string
+	revision      int
+	commitSHA     string
+	theme         *protocol.UIThemeOverrides
 	touchStartX   float64
 	touchStartY   float64
 }
@@ -44,6 +47,8 @@ func NewSimulatedSandbox(sess protocol.PreviewSession) *SimulatedSandbox {
 		activeScreen: "app",
 		cursorX:      0.48,
 		cursorY:      0.46,
+		revision:     1,
+		commitSHA:    "base0001",
 		focusedWin:   protocol.Rect{X: 0.06, Y: 0.07, W: 0.88, H: 0.86},
 		toggles: map[string]bool{
 			"metal_hud":   true,
@@ -69,6 +74,40 @@ func NewSimulatedSandbox(sess protocol.PreviewSession) *SimulatedSandbox {
 	return sb
 }
 
+// ApplyHotReload updates the running app in place with a new cloud-built revision
+// without restarting the simulator or disconnecting the mobile WebSocket stream.
+func (s *SimulatedSandbox) ApplyHotReload(task protocol.HotReloadTask) protocol.FrameState {
+	s.mu.Lock()
+	if task.Revision > 0 {
+		s.revision = task.Revision
+	}
+	if task.CommitSHA != "" {
+		s.commitSHA = task.CommitSHA
+	}
+	if task.Overrides != nil {
+		ov := *task.Overrides
+		s.theme = &ov
+		if ov.TitleBanner != "" {
+			s.statusBanner = ov.TitleBanner
+		}
+		if ov.CustomNote != "" {
+			s.inputText = ov.CustomNote
+		}
+	} else {
+		// Rolling back to v1 baseline resets theme overrides cleanly
+		s.theme = nil
+		if s.session.Platform == protocol.PlatformMacOS {
+			s.statusBanner = "Tart VM Isolated • CGVirtualDisplay 1280×800 HiDPI"
+			s.inputText = "macOS Sequoia 云端沙箱就绪 — 支持触控板悬停与右键菜单"
+		} else {
+			s.statusBanner = "arm64 Native Simulator • Zero-Sign Build"
+			s.inputText = "手机原生键盘同步输入测试"
+		}
+	}
+	s.mu.Unlock()
+	return s.Snapshot(0)
+}
+
 // Snapshot generates the full FrameState with hit-tested interactive UI elements.
 func (s *SimulatedSandbox) Snapshot(ackClientTs int64) protocol.FrameState {
 	s.mu.Lock()
@@ -81,6 +120,15 @@ func (s *SimulatedSandbox) Snapshot(ackClientTs int64) protocol.FrameState {
 	}
 
 	elems := s.buildElementsLocked()
+	// Reflect hot-reloaded primary CTA label immediately in hit-testable UI elements
+	if s.theme != nil && s.theme.PrimaryButtonLabel != "" {
+		for i := range elems {
+			if elems[i].ID == "btn_pulse_action" || elems[i].ID == "mac_new_tab" {
+				elems[i].Label = s.theme.PrimaryButtonLabel
+			}
+		}
+	}
+
 	s.hoveredID = ""
 	if s.session.Platform == protocol.PlatformMacOS {
 		for i := range elems {
@@ -101,6 +149,12 @@ func (s *SimulatedSandbox) Snapshot(ackClientTs int64) protocol.FrameState {
 		mc := *s.contextMenu
 		mc.Items = append([]string(nil), s.contextMenu.Items...)
 		menuCopy = &mc
+	}
+
+	var themeCopy *protocol.UIThemeOverrides
+	if s.theme != nil {
+		tc := *s.theme
+		themeCopy = &tc
 	}
 
 	return protocol.FrameState{
@@ -127,6 +181,9 @@ func (s *SimulatedSandbox) Snapshot(ackClientTs int64) protocol.FrameState {
 		OpenTabs:       append([]string(nil), s.openTabs...),
 		ActiveTab:      s.activeSection,
 		StatusBanner:   s.statusBanner,
+		Revision:       s.revision,
+		CommitSHA:      s.commitSHA,
+		Theme:          themeCopy,
 		Elements:       elems,
 		EncoderCodec:   "H.264 (VideoToolbox Zero-B)",
 		CaptureBackend: "ScreenCaptureKit 60fps",

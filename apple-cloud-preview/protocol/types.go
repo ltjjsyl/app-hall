@@ -70,6 +70,11 @@ type BuildJob struct {
 	ArtifactSizeMB  float64            `json:"artifact_size_mb,omitempty"`
 	CacheHitRatio   float64            `json:"cache_hit_ratio,omitempty"`
 	TotalDurationMs int64              `json:"total_duration_ms,omitempty"`
+	Revision        int                `json:"revision"`
+	ParentBuildID   string             `json:"parent_build_id,omitempty"`
+	CommitSHA       string             `json:"commit_sha,omitempty"`
+	FeedbackID      string             `json:"feedback_id,omitempty"`
+	Overrides       *UIThemeOverrides  `json:"overrides,omitempty"`
 	Stages          []BuildStageMetric `json:"stages"`
 	Logs            []string           `json:"logs"`
 	PreviewURL      string             `json:"preview_url,omitempty"`
@@ -225,10 +230,13 @@ type FrameState struct {
 	ToggleStates   map[string]bool `json:"toggle_states,omitempty"`
 	OpenTabs       []string     `json:"open_tabs,omitempty"`
 	ActiveTab      string       `json:"active_tab,omitempty"`
-	StatusBanner   string       `json:"status_banner,omitempty"`
-	Elements       []UIElement  `json:"elements"`
-	EncoderCodec   string       `json:"encoder_codec"`   // e.g. "H.264 (VideoToolbox Zero-B)"
-	CaptureBackend string       `json:"capture_backend"` // e.g. "ScreenCaptureKit 60fps"
+	StatusBanner   string            `json:"status_banner,omitempty"`
+	Revision       int               `json:"revision"`
+	CommitSHA      string            `json:"commit_sha,omitempty"`
+	Theme          *UIThemeOverrides `json:"theme,omitempty"`
+	Elements       []UIElement       `json:"elements"`
+	EncoderCodec   string            `json:"encoder_codec"`   // e.g. "H.264 (VideoToolbox Zero-B)"
+	CaptureBackend string            `json:"capture_backend"` // e.g. "ScreenCaptureKit 60fps"
 }
 
 // ContextMenu models a macOS right-click NSMenu triggered by two-finger tap on mobile.
@@ -241,32 +249,133 @@ type ContextMenu struct {
 
 // WSMessage wraps bidirectional messages over the session WebSocket / DataChannel relay.
 type WSMessage struct {
-	Type    string      `json:"type"` // "hid_event" | "frame_state" | "console_log" | "session_event" | "pong"
-	Role    string      `json:"role,omitempty"`
-	HID     *HIDEvent   `json:"hid,omitempty"`
-	Frame   *FrameState `json:"frame,omitempty"`
-	LogLine string      `json:"log_line,omitempty"`
-	Message string      `json:"message,omitempty"`
-	ClientTs int64      `json:"client_ts,omitempty"`
-	ServerTs int64      `json:"server_ts,omitempty"`
+	Type     string      `json:"type"` // "hid_event" | "frame_state" | "console_log" | "session_event" | "pong"
+	Role     string      `json:"role,omitempty"`
+	HID      *HIDEvent   `json:"hid,omitempty"`
+	Frame    *FrameState `json:"frame,omitempty"`
+	LogLine  string      `json:"log_line,omitempty"`
+	Message  string      `json:"message,omitempty"`
+	ClientTs int64       `json:"client_ts,omitempty"`
+	ServerTs int64       `json:"server_ts,omitempty"`
 }
 
-// WorkerPollResponse returns pending build or session tasks assigned to a polling Mac Worker.
+// WorkerPollResponse returns pending build, session, teardown, or in-place hot-reload tasks.
 type WorkerPollResponse struct {
-	BuildTask   *BuildJob       `json:"build_task,omitempty"`
-	SessionTask *PreviewSession `json:"session_task,omitempty"`
-	StopSandboxes []string      `json:"stop_sandboxes,omitempty"`
+	BuildTask      *BuildJob       `json:"build_task,omitempty"`
+	SessionTask    *PreviewSession `json:"session_task,omitempty"`
+	StopSandboxes  []string        `json:"stop_sandboxes,omitempty"`
+	HotReloadTasks []HotReloadTask `json:"hot_reload_tasks,omitempty"`
 }
 
 // BuildProgressUpdate is reported by Mac Worker during fast build execution.
 type BuildProgressUpdate struct {
-	BuildID         string             `json:"build_id"`
-	WorkerID        string             `json:"worker_id"`
-	Status          BuildStatus        `json:"status"`
-	LogLine         string             `json:"log_line,omitempty"`
-	StageMetric     *BuildStageMetric  `json:"stage_metric,omitempty"`
-	ArtifactURI     string             `json:"artifact_uri,omitempty"`
-	ArtifactSizeMB  float64            `json:"artifact_size_mb,omitempty"`
-	CacheHitRatio   float64            `json:"cache_hit_ratio,omitempty"`
-	TotalDurationMs int64              `json:"total_duration_ms,omitempty"`
+	BuildID         string            `json:"build_id"`
+	WorkerID        string            `json:"worker_id"`
+	Status          BuildStatus       `json:"status"`
+	LogLine         string            `json:"log_line,omitempty"`
+	StageMetric     *BuildStageMetric `json:"stage_metric,omitempty"`
+	ArtifactURI     string            `json:"artifact_uri,omitempty"`
+	ArtifactSizeMB  float64           `json:"artifact_size_mb,omitempty"`
+	CacheHitRatio   float64           `json:"cache_hit_ratio,omitempty"`
+	TotalDurationMs int64             `json:"total_duration_ms,omitempty"`
 }
+
+// UIThemeOverrides captures visual & interactive code modifications produced by the cloud coder
+// and hot-reloaded live onto the previewing simulator/VM without disconnecting the phone.
+type UIThemeOverrides struct {
+	AccentColor        string `json:"accent_color,omitempty"`         // Hex color e.g. "#10b981", "#ef4444"
+	ButtonCornerRadius int    `json:"button_corner_radius,omitempty"` // Corner radius px e.g. 13, 24
+	PrimaryButtonLabel string `json:"primary_button_label,omitempty"` // Custom primary CTA text
+	TitleBanner        string `json:"title_banner,omitempty"`         // Updated subtitle / status banner
+	DarkSurface        bool   `json:"dark_surface,omitempty"`         // Dark appearance toggle
+	CustomNote         string `json:"custom_note,omitempty"`          // Injected copy / fix note
+}
+
+// FeedbackStatus tracks a closed-loop cloud feedback -> code edit -> self-healing build -> hot-reload task.
+type FeedbackStatus string
+
+const (
+	FeedbackReceived    FeedbackStatus = "received"
+	FeedbackCoding      FeedbackStatus = "coding"
+	FeedbackVerifying   FeedbackStatus = "verifying_build"
+	FeedbackHotReloaded FeedbackStatus = "hot_reloaded"
+	FeedbackFailed      FeedbackStatus = "failed"
+)
+
+// FeedbackRequest is submitted directly from the mobile previewer or web studio.
+type FeedbackRequest struct {
+	SessionID            string   `json:"session_id,omitempty"`
+	BuildID              string   `json:"build_id"`
+	Comment              string   `json:"comment"`
+	Annotation           *Rect    `json:"annotation,omitempty"`
+	ElementID            string   `json:"element_id,omitempty"`
+	ElementLabel         string   `json:"element_label,omitempty"`
+	RecentLogs           []string `json:"recent_logs,omitempty"`
+	ScreenshotDataURL    string   `json:"screenshot_data_url,omitempty"`
+	SimulateCompileError bool     `json:"simulate_compile_error,omitempty"` // Exercises AI self-healing retry loop
+}
+
+// FeedbackTask stores the complete cloud closed-loop audit trail: comment, hit UI element,
+// generated SwiftUI Unified Diff, self-healing build attempts, new revision, and PR draft.
+type FeedbackTask struct {
+	ID             string            `json:"id"`
+	SessionID      string            `json:"session_id,omitempty"`
+	BuildID        string            `json:"build_id"`
+	NewBuildID     string            `json:"new_build_id,omitempty"`
+	AppName        string            `json:"app_name"`
+	Platform       PlatformType      `json:"platform"`
+	Branch         string            `json:"branch"`
+	Revision       int               `json:"revision"`
+	CommitSHA      string            `json:"commit_sha,omitempty"`
+	Status         FeedbackStatus    `json:"status"`
+	Attempts       int               `json:"attempts"`
+	CoderBackend   string            `json:"coder_backend"` // "openai-compatible" | "builtin-swiftui-coder"
+	Comment        string            `json:"comment"`
+	Annotation     *Rect             `json:"annotation,omitempty"`
+	ElementID      string            `json:"element_id,omitempty"`
+	ElementLabel   string            `json:"element_label,omitempty"`
+	RecentLogs     []string          `json:"recent_logs,omitempty"`
+	Summary        string            `json:"summary,omitempty"`
+	UnifiedDiff    string            `json:"unified_diff,omitempty"`
+	SwiftSource    string            `json:"swift_source,omitempty"`
+	Overrides      *UIThemeOverrides `json:"overrides,omitempty"`
+	Logs           []string          `json:"logs"`
+	PRDraft        *PRDraft          `json:"pr_draft,omitempty"`
+	CreatedAt      time.Time         `json:"created_at"`
+	UpdatedAt      time.Time         `json:"updated_at"`
+}
+
+// HotReloadTask instructs a worker to install & relaunch a newly built revision IN PLACE
+// on an active simulator/VM without tearing down the session or disconnecting mobile viewers.
+type HotReloadTask struct {
+	SessionID  string            `json:"session_id"`
+	SandboxID  string            `json:"sandbox_id"`
+	NewBuildID string            `json:"new_build_id"`
+	Revision   int               `json:"revision"`
+	CommitSHA  string            `json:"commit_sha"`
+	Summary    string            `json:"summary"`
+	Overrides  *UIThemeOverrides `json:"overrides,omitempty"`
+}
+
+// RevisionEntry records an immutable previewable revision in an iteration timeline for instant rollback.
+type RevisionEntry struct {
+	Revision    int               `json:"revision"`
+	BuildID     string            `json:"build_id"`
+	CommitSHA   string            `json:"commit_sha"`
+	Summary     string            `json:"summary"`
+	FeedbackID  string            `json:"feedback_id,omitempty"`
+	Overrides   *UIThemeOverrides `json:"overrides,omitempty"`
+	CreatedAt   time.Time         `json:"created_at"`
+}
+
+// PRDraft holds a ready-to-open GitHub Pull Request specification produced upon mobile sign-off.
+type PRDraft struct {
+	Title      string    `json:"title"`
+	HeadBranch string    `json:"head_branch"`
+	BaseBranch string    `json:"base_branch"`
+	Body       string    `json:"body"`
+	PreviewURL string    `json:"preview_url"`
+	CommitSHA  string    `json:"commit_sha"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+

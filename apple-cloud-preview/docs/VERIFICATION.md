@@ -15,6 +15,9 @@
 | `mac-worker` | `TestDarwinToolchainCommandBuilders` | APFS `cp -c -R`、iOS 免签 `xcodebuild`、macOS Ad-Hoc `xcodebuild`、Tart 虚拟显示器设置及 `idb ui tap` 坐标映射 | PASS |
 | `mac-worker` | `TestSimulatedSandboxIOSAndMacOSInteractions` | iOS 点击/原生 IME 注入/Home 键切换 SpringBoard；macOS 虚拟触控板 `onHover` 命中、右键 `NSMenu` 与 `⌘N` 快捷键 | PASS |
 | `mac-worker` | `TestEndToEndAgentAndControlPlaneLoop` | 真实 HTTP + WS 闭环：提交新 macOS 构建 -> Worker 自动编译就绪 -> 手机端建立预览会话 -> 实时收到首帧 `FrameState` | PASS |
+| `coder-agent` | `TestDeterministicSwiftUIPatcherAndUnifiedDiff` | 中文/英文反馈解析（翡翠绿、24pt 圆角、深色模式、按钮改文案）、SwiftUI 源码更新与标准 Unified Diff 生成 | PASS |
+| `coder-agent` | `TestOpenAICompatibleLLMClient` | 真实 HTTP 调测 OpenAI-Compatible `/v1/chat/completions` 接口与编译 `stderr` 自愈回传 | PASS |
+| `mac-worker` | `TestClosedLoopSelfHealingHotReloadAndRollback` | 完整云端闭环：手机 WS 保持不断线 -> 提交反馈（注入首轮编译报错）-> AI 2 轮自愈编译通过 -> 原位热更新 `v2`（`#10b981`）-> PR 草案 -> 原位回滚 `v1` | PASS |
 | `mac-worker` | `TestSimboxToolchainCommandBuilders` | Ubuntu `simbox dev build` / `native create/boot/tap/type/rotate` / `turbo thaw/freeze/serve` / `vm wake/standby` 命令构造及防注入校验 | PASS |
 | `mac-worker` | `TestSimboxModeEndToEndWithMockRunner` | `--mode=simbox` 全链路闭环：iOS 零 VM 编译 -> 手机连接触发 thaw/fallback + `turbo serve` -> HID 触控透传 -> 结束触发 `turbo freeze`；macOS 路由 KVM `vm wake` -> `vm standby` | PASS |
 
@@ -31,15 +34,26 @@ GOOS=darwin GOARCH=arm64 go build ./control-plane/cmd/control-plane
 
 ---
 
-## 3. 7 阶段全自动 E2E 脚本验证（`./scripts/verify-e2e.sh`）
+## 3. 8 阶段全自动 E2E 脚本验证（`./scripts/verify-e2e.sh`）
 
-1. **阶段 1**：`go test -v -race ./...` 全部 7 个核心测试套件通过，0 竞态告警。
+1. **阶段 1**：`go vet ./...` 与 `go test -count=1 -v -race ./...` 全部 12 个核心测试通过，0 竞态告警。
 2. **阶段 2**：`darwin/arm64` 与 `linux/amd64` 双平台二进制编译通过。
 3. **阶段 3**：真实启动 `control-plane` 与 `mac-worker` 守护进程，集群健康检查报告 `healthy_mac_workers=1`、`ios_slots_free=8/8`、`macos_vm_slots_free=2/2`。
 4. **阶段 4**：通过 `POST /api/v1/builds` 发起 `VerifySwiftUI iOS` 极速构建，自动完成 `cloning_cow -> compiling -> uploading_artifact -> ready`，并断言 `build_slot_active == false` 且 `active_sessions == 0`。
-5. **阶段 5**：连续分配 2 个 `bld-mac-deskflow` 的 macOS Tart VM 会话均成功，第 3 个并发请求被控制面准确拦截并返回 **HTTP 429**（Apple SLA <= 2 强校验）；同时并发分配 iOS Simulator 会话成功且签发合法 3 段式 LiveKit JWT。
-6. **阶段 6**：调用 `DELETE /api/v1/sessions/{id}` 结束全部 3 个会话，断言所有配额 100% 回收至 `ios_slots_free=8/8`、`macos_vm_slots_free=2/2`。
-7. **阶段 7**：校验 `/`、`/m.html`、`/js/qrcode-svg.js`、`/manifest.webmanifest` 静态资产全部正常响应。
+5. **阶段 5**：连续分配 2 个 `bld-mac-deskflow` 的 macOS VM 会话均成功，第 3 个并发请求被控制面准确拦截并返回 **HTTP 429**（Apple SLA <= 2 强校验）；同时并发分配 iOS Simulator 会话成功且签发合法 3 段式 LiveKit JWT。
+6. **阶段 6（云端反馈闭环）**：调用 `POST /api/v1/feedback`（开启 `simulate_compile_error: true`）触发 2 轮 AI 编译自愈校验 -> 原位热更新 `v2`（`#10b981`）-> `POST /api/v1/feedback/{id}/pr` 生成 `preview/*` PR 草案 -> `POST /api/v1/sessions/{id}/rollback` 原位回滚至 `v1`。
+7. **阶段 7**：调用 `DELETE /api/v1/sessions/{id}` 结束全部 3 个会话，断言所有配额 100% 回收至 `ios_slots_free=8/8`、`macos_vm_slots_free=2/2`。
+8. **阶段 8**：校验 `/`（含 `feedback-container`）、`/m.html`（含 `btn-ios-feedback`）、`/js/qrcode-svg.js`、`/manifest.webmanifest` 静态资产全部正常响应。
+
+---
+
+## 4. GitHub Actions 云端自动化验证体系（`.github/workflows/apple-cloud-preview-ci.yml`）
+
+推送至 GitHub 或发起 PR 时自动并行执行 3 路验证作业（也支持在 GitHub Actions 页面手动 `workflow_dispatch` 触发）：
+
+1. **`go-race-and-closed-loop-e2e` (`ubuntu-latest`)**：Shell 脚本语法检查 + 完整 8 阶段 `./scripts/verify-e2e.sh`。
+2. **`swift-macos-streamer-build` (`macos-15`)**：在 GitHub 托管的 Apple Silicon macOS 15 环境中执行 `swift build -c release` 真实编译验证 `ScreenCaptureKit` + `VideoToolbox` + `CGEvent` / `AXUIElement` 原生流化器，并执行 `--help` / `--version` 烟雾校验。
+3. **`web-closed-loop-browser-verify` (`ubuntu-latest`)**：启动真实 `control-plane` + `mac-worker`，运行 [scripts/verify-browser.mjs](../scripts/verify-browser.mjs) 在无头 Chromium 桌面端（`1366×900`）与手机端（`390×844`）自动走通「打开预览 `v1` → 点击提意见开启编译报错自愈 → 自动原位热更新 `v2` → 查看 Unified Diff 与 PR 草案 → 回滚 `v1` → 桌面台核验闭环审计记录」，断言 0 控制台/页面报错。
 
 ---
 

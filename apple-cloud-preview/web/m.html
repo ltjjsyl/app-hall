@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>手机云预览 — AppHall Cloud Preview</title>
-  <meta name="description" content="在手机浏览器内低延迟观看并操控云端 iOS Simulator 与 macOS Tart VM 沙箱应用。" />
+  <meta name="description" content="在手机浏览器内低延迟观看、操控并提交云端改码反馈，实现自动增量构建与原位热更新闭环。" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -18,6 +18,7 @@
     <div class="m-app-info">
       <span class="m-live-dot booting" id="live-dot"></span>
       <h1 class="m-title" id="app-title">正在连接云端沙箱...</h1>
+      <button type="button" class="m-rev-badge mono" id="btn-rev-badge" title="点击查看云端迭代 Diff 与版本回退">v1</button>
       <span class="m-badge" id="platform-badge">iOS Sim</span>
     </div>
     <div class="m-telemetry tabular mono">
@@ -30,6 +31,15 @@
 
   <!-- Live Stream Stage -->
   <main class="m-stage" id="stream-stage">
+    <!-- Closed-Loop Live Progress Toast -->
+    <div class="loop-toast" id="closed-loop-toast" hidden>
+      <span id="loop-toast-text">云端 AI 正在修改代码...</span>
+      <div class="loop-toast-actions">
+        <button type="button" class="key-chip" style="padding:3px 8px;" id="btn-toast-diff">Diff / 回退</button>
+        <button type="button" class="key-chip" style="padding:3px 8px;" id="btn-toast-close">✕</button>
+      </div>
+    </div>
+
     <div class="viewport-container" id="viewport-box">
       <canvas id="stream-viewport" width="393" height="852" aria-label="云端应用实时交互画面"></canvas>
     </div>
@@ -57,6 +67,7 @@
 
   <!-- macOS Modifier & Shortcut Strip -->
   <nav class="mac-shortcut-bar" id="mac-shortcut-bar" aria-label="macOS 快捷键栏" hidden>
+    <button type="button" class="key-chip" style="background:hsl(152,65%,32%);border-color:hsl(152,65%,44%);" id="btn-mac-feedback">提意见改码</button>
     <button type="button" class="key-chip" data-mod="cmd" id="btn-mod-cmd">⌘ Cmd</button>
     <button type="button" class="key-chip" data-mod="opt" id="btn-mod-opt">⌥ Opt</button>
     <button type="button" class="key-chip" data-mod="ctrl" id="btn-mod-ctrl">⌃ Ctrl</button>
@@ -70,23 +81,66 @@
 
   <!-- iOS Bottom Assistive Bar -->
   <nav class="ios-assistive-bar" id="ios-assistive-bar" aria-label="iOS 模拟器辅助控制栏">
+    <button type="button" class="assist-btn" style="background:hsl(152,65%,32%);border-color:hsl(152,65%,44%);" id="btn-ios-feedback">提意见</button>
     <button type="button" class="assist-btn" id="btn-ios-home">Home</button>
     <button type="button" class="assist-btn" id="btn-ios-rotate">旋转</button>
     <button type="button" class="assist-btn" id="btn-ios-shake">摇一摇</button>
-    <button type="button" class="assist-btn" id="btn-ios-ime">键盘输入</button>
+    <button type="button" class="assist-btn" id="btn-ios-ime">键盘</button>
     <button type="button" class="assist-btn" id="btn-ios-logs">日志</button>
   </nav>
 
   <!-- Live Console / os_log Drawer -->
   <section class="console-drawer" id="console-drawer" aria-label="实时 Console 与 os_log 日志抽屉">
     <div class="drawer-header">
-      <span>实时 os_log / WebRTC 推流诊断日志</span>
+      <span>实时 os_log / 云端闭环诊断日志</span>
       <button type="button" class="key-chip" style="padding:3px 9px;" id="btn-close-drawer">收起</button>
     </div>
     <div class="drawer-logs" id="console-logs"></div>
   </section>
 
-  <!-- Mobile Native IME Input Sheet -->
+  <!-- Closed-Loop Unified Diff, Revision Rollback & PR Drawer -->
+  <section class="console-drawer" id="diff-drawer" style="height:56%;" aria-label="云端改码 Diff 与版本回退抽屉">
+    <div class="drawer-header">
+      <span id="diff-drawer-title">云端迭代 Diff 与版本时间轴</span>
+      <div style="display:flex;gap:6px;">
+        <button type="button" class="key-chip" style="padding:3px 9px;" id="btn-generate-pr">生成 PR 草案</button>
+        <button type="button" class="key-chip" style="padding:3px 9px;" id="btn-close-diff-drawer">收起</button>
+      </div>
+    </div>
+    <div class="rev-strip" id="revision-strip"></div>
+    <pre class="diff-pre" id="diff-code-box">暂无改码记录。点击底部「提意见」发起一轮云端改码→编译→热更新闭环。</pre>
+  </section>
+
+  <!-- Mobile Closed-Loop Feedback Modal Sheet -->
+  <div class="ime-sheet" id="feedback-sheet" hidden>
+    <form class="ime-card" id="feedback-form">
+      <label for="feedback-comment-input">提交云端改码反馈（自动附带画面上下文与日志）</label>
+      <div class="feedback-presets">
+        <button type="button" class="preset-chip" data-preset="把主按钮改成翡翠绿大圆角，文案改为「立即确认」">翡翠绿大圆角+改文案</button>
+        <button type="button" class="preset-chip" data-preset="切换深色主题，主按钮改成琥珀橙">深色模式+琥珀橙</button>
+        <button type="button" class="preset-chip" data-preset="把按钮改成警示红直角样式，文案改为「重试提交」">警示红+直角样式</button>
+      </div>
+      <textarea
+        id="feedback-comment-input"
+        class="feedback-textarea"
+        placeholder="输入修改意见，例如：把主按钮改成绿色大圆角，文案改为「马上体验」..."
+        required
+      ></textarea>
+      <div class="feedback-meta">
+        <span id="feedback-context-hint">已自动附带：当前视口控件树 + 最近 os_log</span>
+        <label style="display:inline-flex;align-items:center;gap:5px;margin:0;font-weight:500;cursor:pointer;">
+          <input type="checkbox" id="feedback-simulate-heal" />
+          <span>演示编译报错自愈</span>
+        </label>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" class="key-chip" id="btn-feedback-cancel">取消</button>
+        <button type="submit" class="ime-send-btn" style="padding:9px 16px;" id="btn-feedback-submit">云端改码并热更新预览</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Mobile Native IME Input Modal Sheet -->
   <div class="ime-sheet" id="ime-sheet" hidden>
     <form class="ime-card" id="ime-form">
       <label for="ime-text-input">同步手机原生输入法文本至云端应用</label>

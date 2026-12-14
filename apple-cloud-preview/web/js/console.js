@@ -42,14 +42,16 @@ function setPlatformForm(platform) {
 
 async function fetchClusterState() {
   try {
-    const [healthRes, workersRes, buildsRes] = await Promise.all([
+    const [healthRes, workersRes, buildsRes, fbRes] = await Promise.all([
       fetch("/api/v1/health"),
       fetch("/api/v1/workers"),
       fetch("/api/v1/builds"),
+      fetch("/api/v1/feedback"),
     ]);
     const health = await healthRes.json();
     const workersData = await workersRes.json();
     const buildsData = await buildsRes.json();
+    const fbData = fbRes.ok ? await fbRes.json() : { feedback: [] };
 
     renderTopStrip(health);
     renderWorkers(workersData.workers || []);
@@ -58,11 +60,51 @@ async function fetchClusterState() {
       selectedBuildId = buildsCache[0].id;
     }
     renderBuilds(buildsCache);
+    renderFeedbackLoops(fbData.feedback || []);
     updateDockSummary();
   } catch (err) {
     el("cluster-health-dot").classList.add("offline");
     el("cluster-health-text").textContent = "控制面连接断开";
   }
+}
+
+function renderFeedbackLoops(items) {
+  const container = el("feedback-container");
+  if (!container) return;
+  if (!items.length) {
+    container.innerHTML = `<p class="panel-desc">暂无手机端反馈记录。唤醒右侧预览后点击底部「提意见」，即可体验云端改码→自动编译自愈→原位热更新全闭环。</p>`;
+    return;
+  }
+
+  container.innerHTML = items
+    .map((fb) => {
+      const badge =
+        fb.status === "hot_reloaded"
+          ? `<span class="tag tag-ready">已原位热更新至 v${fb.revision}</span>`
+          : fb.status === "failed"
+          ? `<span class="tag tag-failed">校验失败</span>`
+          : `<span class="tag tag-building">闭环执行中 (${escapeHTML(fb.status)})</span>`;
+      const diffPreview = fb.unified_diff
+        ? `<details style="margin-top:8px;"><summary style="font-size:0.78rem;cursor:pointer;color:var(--accent-blue);font-weight:600;">查看生成的 SwiftUI Unified Diff (${escapeHTML(fb.commit_sha || "pending")})</summary><pre class="build-log-box mono" style="max-height:170px;">${escapeHTML(fb.unified_diff)}</pre></details>`
+        : "";
+      return `
+      <article class="build-item" id="feedback-card-${fb.id}">
+        <div class="build-top">
+          <div class="build-name-group">
+            <span class="build-name">${escapeHTML(fb.app_name)} · v${fb.revision}</span>
+            ${badge}
+            <span class="tag tag-macos">自愈校验 ${fb.attempts || 1} 轮</span>
+          </div>
+          <span class="mono" style="font-size:0.75rem;color:var(--text-tertiary)">${escapeHTML(fb.branch)}</span>
+        </div>
+        <div class="build-meta-row">
+          <span><strong>反馈：</strong>${escapeHTML(fb.comment)}</span>
+        </div>
+        ${fb.summary ? `<div class="build-meta-row"><span><strong>云端改动：</strong>${escapeHTML(fb.summary)}</span></div>` : ""}
+        ${diffPreview}
+      </article>`;
+    })
+    .join("");
 }
 
 function renderTopStrip(h) {

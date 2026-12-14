@@ -19,13 +19,14 @@ cleanup() {
 trap cleanup EXIT
 
 echo "=================================================================="
-echo "[1/7] Running Go Unit & Integration Tests (with Race Detector)..."
+echo "[1/8] Running Go Vet & Unit/Integration Tests (with Race Detector)"
 echo "=================================================================="
+go vet ./...
 go test -count=1 -v -race ./...
 
 echo ""
 echo "=================================================================="
-echo "[2/7] Verifying Native Apple Silicon (darwin/arm64) & Linux Builds"
+echo "[2/8] Verifying Native Apple Silicon (darwin/arm64) & Linux Builds"
 echo "=================================================================="
 GOOS=darwin GOARCH=arm64 go build -o "${TMP_BIN}/mac-worker-darwin-arm64" ./mac-worker/cmd/mac-worker
 GOOS=darwin GOARCH=arm64 go build -o "${TMP_BIN}/control-plane-darwin-arm64" ./control-plane/cmd/control-plane
@@ -35,7 +36,7 @@ file "${TMP_BIN}/mac-worker-darwin-arm64" || ls -lh "${TMP_BIN}/mac-worker-darwi
 
 echo ""
 echo "=================================================================="
-echo "[3/7] Starting Control Plane & Simulated M4 Pro Worker on :${PORT}"
+echo "[3/8] Starting Control Plane & Simulated M4 Pro Worker on :${PORT}"
 echo "=================================================================="
 "${TMP_BIN}/control-plane" -addr="127.0.0.1:${PORT}" -public-url="${BASE_URL}" -web-dir="${ROOT_DIR}/web" >"${TMP_BIN}/cp.log" 2>&1 &
 CP_PID=$!
@@ -62,7 +63,7 @@ echo "Cluster Health: $(curl -fsS "${BASE_URL}/api/v1/health" | jq -c .)"
 
 echo ""
 echo "=================================================================="
-echo "[4/7] Triggering Fast Zero-Sign Build & Verifying Build-Run Decoupling"
+echo "[4/8] Triggering Fast Zero-Sign Build & Verifying Build-Run Decoupling"
 echo "=================================================================="
 NEW_BUILD=$(curl -fsS -X POST "${BASE_URL}/api/v1/builds" \
   -H "Content-Type: application/json" \
@@ -92,7 +93,7 @@ echo "PASS: Build ${BUILD_ID} reached READY, build slot released, 0 runtime sess
 
 echo ""
 echo "=================================================================="
-echo "[5/7] Verifying Apple SLA Max-2 macOS Tart VM Quota & iOS Isolation"
+echo "[5/8] Verifying Apple SLA Max-2 macOS Tart VM Quota & iOS Isolation"
 echo "=================================================================="
 MAC_S1=$(curl -fsS -X POST "${BASE_URL}/api/v1/sessions" -H "Content-Type: application/json" -d '{"build_id":"bld-mac-deskflow"}')
 MAC_S1_ID=$(echo "${MAC_S1}" | jq -r '.id')
@@ -118,7 +119,52 @@ echo "PASS: iOS Simulator session ${IOS_S1_ID} allocated concurrently with valid
 
 echo ""
 echo "=================================================================="
-echo "[6/7] Verifying Ephemeral Sandbox Teardown & Slot Recovery"
+echo "[6/8] Verifying Closed-Loop Feedback -> Self-Heal -> Hot Reload -> PR"
+echo "=================================================================="
+FB_CREATED=$(curl -fsS -X POST "${BASE_URL}/api/v1/feedback" \
+  -H "Content-Type: application/json" \
+  -d "{\"session_id\":\"${IOS_S1_ID}\",\"build_id\":\"${BUILD_ID}\",\"comment\":\"把主按钮改成翡翠绿大圆角，文案改为「立即确认」\",\"element_id\":\"btn_pulse_action\",\"simulate_compile_error\":true}")
+FB_ID=$(echo "${FB_CREATED}" | jq -r '.id')
+echo "Submitted Feedback ID: ${FB_ID} (with simulated compile error to exercise AI self-healing)"
+
+for _ in {1..50}; do
+  FB_STATE=$(curl -fsS "${BASE_URL}/api/v1/feedback/${FB_ID}")
+  FB_STATUS=$(echo "${FB_STATE}" | jq -r '.status')
+  if [[ "${FB_STATUS}" == "hot_reloaded" || "${FB_STATUS}" == "failed" ]]; then
+    break
+  fi
+  sleep 0.2
+done
+
+FB_STATE=$(curl -fsS "${BASE_URL}/api/v1/feedback/${FB_ID}")
+FB_STATUS=$(echo "${FB_STATE}" | jq -r '.status')
+FB_ATTEMPTS=$(echo "${FB_STATE}" | jq -r '.attempts')
+FB_REV=$(echo "${FB_STATE}" | jq -r '.revision')
+FB_ACCENT=$(echo "${FB_STATE}" | jq -r '.overrides.accent_color')
+if [[ "${FB_STATUS}" != "hot_reloaded" || "${FB_ATTEMPTS}" != "2" || "${FB_REV}" != "2" || "${FB_ACCENT}" != "#10b981" ]]; then
+  echo "FAIL: Closed-loop verification failed (status=${FB_STATUS}, attempts=${FB_ATTEMPTS}, rev=${FB_REV}, accent=${FB_ACCENT})" >&2
+  exit 1
+fi
+
+PR_DRAFT=$(curl -fsS -X POST "${BASE_URL}/api/v1/feedback/${FB_ID}/pr")
+PR_BRANCH=$(echo "${PR_DRAFT}" | jq -r '.head_branch')
+if [[ "${PR_BRANCH}" != preview/* ]]; then
+  echo "FAIL: Expected preview/* PR branch, got ${PR_BRANCH}" >&2
+  exit 1
+fi
+
+RB_RES=$(curl -fsS -X POST "${BASE_URL}/api/v1/sessions/${IOS_S1_ID}/rollback" \
+  -H "Content-Type: application/json" -d '{"revision":1}')
+RB_REV=$(echo "${RB_RES}" | jq -r '.revision')
+if [[ "${RB_REV}" != "1" ]]; then
+  echo "FAIL: Expected rollback to revision 1, got ${RB_REV}" >&2
+  exit 1
+fi
+echo "PASS: Closed-loop self-healed in 2 attempts -> hot-reloaded v2 (#10b981) -> PR draft (${PR_BRANCH}) -> rolled back in place to v1."
+
+echo ""
+echo "=================================================================="
+echo "[7/8] Verifying Ephemeral Sandbox Teardown & Slot Recovery"
 echo "=================================================================="
 curl -fsS -X DELETE "${BASE_URL}/api/v1/sessions/${MAC_S1_ID}" >/dev/null
 curl -fsS -X DELETE "${BASE_URL}/api/v1/sessions/${MAC_S2_ID}" >/dev/null
@@ -135,12 +181,12 @@ echo "PASS: All ephemeral sandboxes destroyed and 100% capacity restored (iOS 8/
 
 echo ""
 echo "=================================================================="
-echo "[7/7] Verifying Web Studio & Mobile H5/PWA Assets"
+echo "[8/8] Verifying Web Studio & Mobile Closed-Loop H5/PWA Assets"
 echo "=================================================================="
-curl -fsS "${BASE_URL}/" | grep -q "AppHall Cloud Preview"
-curl -fsS "${BASE_URL}/m.html" | grep -q "stream-viewport"
+curl -fsS "${BASE_URL}/" | grep -q "feedback-container"
+curl -fsS "${BASE_URL}/m.html" | grep -q "btn-ios-feedback"
 curl -fsS "${BASE_URL}/js/qrcode-svg.js" | grep -q "renderQRCodeSVG"
 curl -fsS "${BASE_URL}/manifest.webmanifest" | grep -q "CloudPreview"
-echo "PASS: All Web Studio & Mobile H5/PWA endpoints verified."
+echo "PASS: All Web Studio & Mobile Closed-Loop H5/PWA endpoints verified."
 echo ""
-echo "ALL 7 END-TO-END VERIFICATION STAGES PASSED SUCCESSFULLY!"
+echo "ALL 8 END-TO-END VERIFICATION STAGES PASSED SUCCESSFULLY!"

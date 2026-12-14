@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ltjjsyl/app-hall/apple-cloud-preview/coder-agent"
 	"github.com/ltjjsyl/app-hall/apple-cloud-preview/protocol"
 )
 
@@ -30,6 +31,7 @@ type Config struct {
 	WorkerStaleAfter  time.Duration
 	WebDir            string
 	SeedDemoArtifacts bool
+	CoderConfig       *coderagent.Config
 }
 
 // DefaultConfig returns production-sensible defaults.
@@ -48,17 +50,22 @@ func DefaultConfig() Config {
 	}
 }
 
-// ControlStore coordinates workers, decoupled builds, and on-demand mobile preview sessions.
+// ControlStore coordinates workers, decoupled builds, on-demand preview sessions, and closed-loop AI iterations.
 type ControlStore struct {
 	mu                 sync.Mutex
 	cfg                Config
+	coder              *coderagent.Engine
 	workers            map[string]*protocol.WorkerNode
 	builds             map[string]*protocol.BuildJob
 	buildOrder         []string
 	sessions           map[string]*protocol.PreviewSession
 	dispatchedSessions map[string]bool
 	stopQueue          map[string][]string
+	hotReloadQueue     map[string][]protocol.HotReloadTask
 	rooms              map[string]*SessionRelayRoom
+	feedbacks          map[string]*protocol.FeedbackTask
+	feedbackOrder      []string
+	revisions          map[string][]protocol.RevisionEntry // keyed by root/app build family ID
 }
 
 func NewControlStore(cfg Config) *ControlStore {
@@ -77,15 +84,23 @@ func NewControlStore(cfg Config) *ControlStore {
 	if cfg.LiveKitAPISecret == "" {
 		cfg.LiveKitAPISecret = "apphall_livekit_secret_2026_cloud_preview"
 	}
+	coderCfg := coderagent.DefaultConfig()
+	if cfg.CoderConfig != nil {
+		coderCfg = *cfg.CoderConfig
+	}
 
 	s := &ControlStore{
 		cfg:                cfg,
+		coder:              coderagent.NewEngine(coderCfg),
 		workers:            make(map[string]*protocol.WorkerNode),
 		builds:             make(map[string]*protocol.BuildJob),
 		sessions:           make(map[string]*protocol.PreviewSession),
 		dispatchedSessions: make(map[string]bool),
 		stopQueue:          make(map[string][]string),
+		hotReloadQueue:     make(map[string][]protocol.HotReloadTask),
 		rooms:              make(map[string]*SessionRelayRoom),
+		feedbacks:          make(map[string]*protocol.FeedbackTask),
+		revisions:          make(map[string][]protocol.RevisionEntry),
 	}
 	if cfg.SeedDemoArtifacts {
 		s.seedReadyTemplates()
@@ -340,6 +355,12 @@ func (s *ControlStore) PollWorkerTasks(workerID string, now time.Time) (protocol
 	if stops := s.stopQueue[workerID]; len(stops) > 0 {
 		resp.StopSandboxes = append([]string(nil), stops...)
 		delete(s.stopQueue, workerID)
+	}
+
+	// 1b. Drain any in-place hot-reload tasks for active preview sessions (zero-disconnect iteration!).
+	if reloads := s.hotReloadQueue[workerID]; len(reloads) > 0 {
+		resp.HotReloadTasks = append([]protocol.HotReloadTask(nil), reloads...)
+		delete(s.hotReloadQueue, workerID)
 	}
 
 	// 2. Prioritize on-demand mobile preview sessions waiting to boot on this worker (<2s SLA).

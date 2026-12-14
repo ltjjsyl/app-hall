@@ -14,6 +14,12 @@ struct MacStreamerCLI {
         var i = 1
         while i < args.count {
             switch args[i] {
+            case "--help", "-h":
+                print("Usage: mac-streamer [--width 1280] [--height 800] [--fps 60] [--window-title <title>] [--pid <pid>]")
+                return
+            case "--version":
+                print("mac-streamer 0.2.0 (ScreenCaptureKit + VideoToolbox)")
+                return
             case "--width" where i + 1 < args.count:
                 width = Int(args[i + 1]) ?? 1280; i += 1
             case "--height" where i + 1 < args.count:

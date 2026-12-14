@@ -77,13 +77,28 @@ export class StreamCanvasRenderer {
     ctx.restore();
   }
 
+  hitTestElement(normX, normY) {
+    if (!this.lastFrame || !this.lastFrame.elements) return null;
+    for (const el of this.lastFrame.elements) {
+      const b = el.bounds;
+      if (b && normX >= b.x && normX <= b.x + b.w && normY >= b.y && normY <= b.y + b.h) {
+        return el;
+      }
+    }
+    return null;
+  }
+
   renderIOSFrame(ctx, f, W, H) {
-    // Clean iOS 18 light system background
-    ctx.fillStyle = "#f4f6fa";
+    const theme = f.theme || {};
+    const dark = Boolean(theme.dark_surface);
+    const accent = theme.accent_color || "#0071e3";
+
+    // Clean iOS 18 light or dark system background
+    ctx.fillStyle = dark ? "#0f172a" : "#f4f6fa";
     ctx.fillRect(0, 0, W, H);
 
     // Status bar
-    ctx.fillStyle = "#111827";
+    ctx.fillStyle = dark ? "#f8fafc" : "#111827";
     ctx.font = "600 13px -apple-system, Inter, sans-serif";
     const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
     ctx.fillText(nowStr, 26, 26);
@@ -94,7 +109,7 @@ export class StreamCanvasRenderer {
     this.roundRect(ctx, (W - islandW) / 2, 10, islandW, islandH, 13, "#090d16");
 
     ctx.font = "600 11px -apple-system, Inter, sans-serif";
-    ctx.fillStyle = "#111827";
+    ctx.fillStyle = dark ? "#f8fafc" : "#111827";
     ctx.textAlign = "right";
     ctx.fillText("5G  100%", W - 24, 26);
     ctx.textAlign = "left";
@@ -104,17 +119,25 @@ export class StreamCanvasRenderer {
       return;
     }
 
-    // App Navigation Header
-    ctx.fillStyle = "#0f172a";
+    // App Navigation Header + Live Revision Pill
+    ctx.fillStyle = dark ? "#f8fafc" : "#0f172a";
     ctx.font = "700 22px -apple-system, Inter, sans-serif";
     ctx.fillText(f.app_name || "iOS App", 24, 76);
 
-    ctx.fillStyle = "#475569";
+    const revLabel = `v${f.revision || 1}`;
+    this.roundRect(ctx, W - 70, 56, 46, 24, 12, accent);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "700 12px JetBrains Mono, monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(revLabel, W - 47, 72);
+    ctx.textAlign = "left";
+
+    ctx.fillStyle = dark ? "#94a3b8" : "#475569";
     ctx.font = "500 12px -apple-system, Inter, sans-serif";
-    ctx.fillText(f.status_banner || "arm64 Native Simulator", 24, 96);
+    ctx.fillText((f.status_banner || "arm64 Native Simulator").slice(0, 44), 24, 96);
 
     // Hero Live Telemetry Card
-    this.roundRect(ctx, 24, 114, W - 48, 152, 18, "#0f172a");
+    this.roundRect(ctx, 24, 114, W - 48, 152, 18, dark ? "#1e293b" : "#0f172a");
     ctx.fillStyle = "#94a3b8";
     ctx.font = "500 12px -apple-system, Inter, sans-serif";
     const sectionTitles = {
@@ -129,7 +152,7 @@ export class StreamCanvasRenderer {
     ctx.fillText(`${(f.metric_value || 0).toLocaleString()}`, 40, 184);
 
     // Mini sparkline waveform inside Hero Card
-    ctx.strokeStyle = "#38bdf8";
+    ctx.strokeStyle = theme.accent_color || "#38bdf8";
     ctx.lineWidth = 2.2;
     ctx.beginPath();
     const basePts = [0.65, 0.52, 0.58, 0.36, 0.44, 0.25, 0.31, 0.18];
@@ -142,29 +165,29 @@ export class StreamCanvasRenderer {
     });
     ctx.stroke();
 
-    ctx.fillStyle = "#38bdf8";
+    ctx.fillStyle = theme.accent_color || "#38bdf8";
     ctx.font = "500 11px JetBrains Mono, monospace";
-    ctx.fillText(`${f.capture_backend || "ScreenCaptureKit 60fps"} • scroll:${Math.round(f.scroll_offset || 0)}`, 40, 250);
+    ctx.fillText(`${f.capture_backend || "ScreenCaptureKit 60fps"} • ${f.commit_sha || "base0001"}`, 40, 250);
 
     // Render interactive SwiftUI elements
     for (const el of f.elements || []) {
-      this.renderIOSElement(ctx, el, W, H);
+      this.renderIOSElement(ctx, el, W, H, theme);
     }
 
     if (f.active_screen === "debug_sheet") {
       ctx.fillStyle = "rgba(15, 23, 42, 0.56)";
       ctx.fillRect(0, 0, W, H);
-      this.roundRect(ctx, 22, H * 0.25, W - 44, H * 0.46, 20, "#ffffff");
-      ctx.fillStyle = "#0f172a";
+      this.roundRect(ctx, 22, H * 0.25, W - 44, H * 0.46, 20, dark ? "#1e293b" : "#ffffff");
+      ctx.fillStyle = dark ? "#f8fafc" : "#0f172a";
       ctx.font = "700 17px -apple-system, Inter, sans-serif";
       ctx.fillText("开发者摇一摇调试菜单 (Shake Menu)", 40, H * 0.30);
       for (const el of f.elements || []) {
-        this.renderIOSElement(ctx, el, W, H);
+        this.renderIOSElement(ctx, el, W, H, theme);
       }
     }
 
     // Bottom iOS Home Indicator
-    this.roundRect(ctx, (W - 128) / 2, H - 14, 128, 5, 2.5, "#1e293b");
+    this.roundRect(ctx, (W - 128) / 2, H - 14, 128, 5, 2.5, dark ? "#94a3b8" : "#1e293b");
   }
 
   renderIOSSpringBoard(ctx, f, W, H) {
@@ -181,7 +204,7 @@ export class StreamCanvasRenderer {
       const y = el.bounds.y * H;
       const w = el.bounds.w * W;
       const h = el.bounds.h * H;
-      this.roundRect(ctx, x, y, 68, 68, 16, el.active ? "#0071e3" : "#475569");
+      this.roundRect(ctx, x, y, 68, 68, 16, el.active ? (f.theme?.accent_color || "#0071e3") : "#475569");
       ctx.fillStyle = "#ffffff";
       ctx.font = "700 22px -apple-system, Inter, sans-serif";
       ctx.fillText((el.label || "A").slice(0, 1), x + 25, y + 43);
@@ -192,33 +215,36 @@ export class StreamCanvasRenderer {
     }
   }
 
-  renderIOSElement(ctx, el, W, H) {
+  renderIOSElement(ctx, el, W, H, theme = {}) {
     const x = el.bounds.x * W;
     const y = el.bounds.y * H;
     const w = el.bounds.w * W;
     const h = el.bounds.h * H;
+    const dark = Boolean(theme.dark_surface);
+    const accent = theme.accent_color || "#0071e3";
+    const btnRadius = theme.button_corner_radius || 13;
 
     if (el.kind === "button") {
-      this.roundRect(ctx, x, y, w, h, 13, el.active ? "#0071e3" : "#e2e8f0");
-      ctx.fillStyle = el.active ? "#ffffff" : "#0f172a";
+      this.roundRect(ctx, x, y, w, h, btnRadius, el.active ? accent : dark ? "#334155" : "#e2e8f0");
+      ctx.fillStyle = el.active || dark ? "#ffffff" : "#0f172a";
       ctx.font = "600 14px -apple-system, Inter, sans-serif";
       ctx.fillText(el.label, x + 16, y + 26);
       if (el.subtitle) {
         ctx.font = "500 12px -apple-system, Inter, sans-serif";
-        ctx.fillStyle = el.active ? "rgba(255,255,255,0.86)" : "#475569";
+        ctx.fillStyle = el.active ? "rgba(255,255,255,0.86)" : dark ? "#cbd5e1" : "#475569";
         ctx.fillText(el.subtitle, x + 16, y + 46);
       }
     } else if (el.kind === "input") {
-      this.roundRect(ctx, x, y, w, h, 12, "#ffffff", "#cbd5e1");
-      ctx.fillStyle = "#64748b";
+      this.roundRect(ctx, x, y, w, h, 12, dark ? "#1e293b" : "#ffffff", dark ? "#334155" : "#cbd5e1");
+      ctx.fillStyle = dark ? "#94a3b8" : "#64748b";
       ctx.font = "600 10px -apple-system, Inter, sans-serif";
       ctx.fillText(el.label, x + 14, y + 18);
-      ctx.fillStyle = "#0f172a";
+      ctx.fillStyle = dark ? "#f8fafc" : "#0f172a";
       ctx.font = "500 13px -apple-system, Inter, sans-serif";
       ctx.fillText((el.value || "").slice(0, 26), x + 14, y + 40);
     } else if (el.kind === "switch") {
-      this.roundRect(ctx, x, y, w, h, 12, "#ffffff", "#e2e8f0");
-      ctx.fillStyle = "#0f172a";
+      this.roundRect(ctx, x, y, w, h, 12, dark ? "#1e293b" : "#ffffff", dark ? "#334155" : "#e2e8f0");
+      ctx.fillStyle = dark ? "#f8fafc" : "#0f172a";
       ctx.font = "500 13px -apple-system, Inter, sans-serif";
       ctx.fillText(el.label, x + 14, y + h / 2 + 5);
 
@@ -227,14 +253,14 @@ export class StreamCanvasRenderer {
       const swH = 26;
       const swX = x + w - swW - 14;
       const swY = y + (h - swH) / 2;
-      this.roundRect(ctx, swX, swY, swW, swH, 13, el.active ? "#16a34a" : "#cbd5e1");
+      this.roundRect(ctx, swX, swY, swW, swH, 13, el.active ? "#16a34a" : "#64748b");
       ctx.fillStyle = "#ffffff";
       ctx.beginPath();
       ctx.arc(el.active ? swX + swW - 13 : swX + 13, swY + 13, 10.5, 0, Math.PI * 2);
       ctx.fill();
     } else if (el.kind === "tab") {
-      this.roundRect(ctx, x, y, w, h, 12, el.active ? "#dbeafe" : "transparent");
-      ctx.fillStyle = el.active ? "#0071e3" : "#64748b";
+      this.roundRect(ctx, x, y, w, h, 12, el.active ? (dark ? "#1e293b" : "#dbeafe") : "transparent");
+      ctx.fillStyle = el.active ? accent : dark ? "#94a3b8" : "#64748b";
       ctx.font = "600 13px -apple-system, Inter, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText(el.label, x + w / 2, y + h / 2 + 5);
@@ -270,19 +296,24 @@ export class StreamCanvasRenderer {
     ctx.textAlign = "left";
 
     // Active NSWindow Frame
+    const theme = f.theme || {};
+    const dark = Boolean(theme.dark_surface);
+    const accent = theme.accent_color || "#0071e3";
+    const btnRad = theme.button_corner_radius ? Math.min(18, theme.button_corner_radius) : 7;
+
     const win = f.focused_window || { x: 0.06, y: 0.07, w: 0.88, h: 0.86 };
     const wx = win.x * W;
     const wy = win.y * H;
     const ww = win.w * W;
     const wh = win.h * H;
 
-    this.roundRect(ctx, wx, wy, ww, wh, 12, "#ffffff", "#94a3b8");
+    this.roundRect(ctx, wx, wy, ww, wh, 12, dark ? "#0f172a" : "#ffffff", dark ? "#334155" : "#94a3b8");
 
     // NSWindow Titlebar + Toolbar area
-    this.roundRect(ctx, wx, wy, ww, 58, 12, "#f1f5f9");
-    ctx.fillStyle = "#f1f5f9";
+    this.roundRect(ctx, wx, wy, ww, 58, 12, dark ? "#1e293b" : "#f1f5f9");
+    ctx.fillStyle = dark ? "#1e293b" : "#f1f5f9";
     ctx.fillRect(wx, wy + 44, ww, 14);
-    ctx.strokeStyle = "#cbd5e1";
+    ctx.strokeStyle = dark ? "#334155" : "#cbd5e1";
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(wx, wy + 58);
@@ -290,7 +321,7 @@ export class StreamCanvasRenderer {
     ctx.stroke();
 
     // Left NSSplitView Sidebar background
-    ctx.fillStyle = "#f8fafc";
+    ctx.fillStyle = dark ? "#162032" : "#f8fafc";
     ctx.fillRect(wx + 1, wy + 59, ww * 0.245, wh - 60);
     ctx.beginPath();
     ctx.moveTo(wx + ww * 0.245, wy + 59);
@@ -303,8 +334,8 @@ export class StreamCanvasRenderer {
     (f.open_tabs || ["MainBoard.flow"]).forEach((tabName, idx) => {
       const tx = tabStartX + idx * 156;
       const isAct = idx === (f.open_tabs.length - 1);
-      this.roundRect(ctx, tx, tabY, 148, 30, 7, isAct ? "#e0f2fe" : "#f1f5f9", isAct ? "#0284c7" : "#cbd5e1");
-      ctx.fillStyle = isAct ? "#0369a1" : "#475569";
+      this.roundRect(ctx, tx, tabY, 148, 30, 7, isAct ? (dark ? "#1e3a5f" : "#e0f2fe") : (dark ? "#1e293b" : "#f1f5f9"), isAct ? accent : (dark ? "#334155" : "#cbd5e1"));
+      ctx.fillStyle = isAct ? (dark ? "#f8fafc" : accent) : (dark ? "#94a3b8" : "#475569");
       ctx.font = "600 12px -apple-system, Inter, sans-serif";
       ctx.fillText(tabName, tx + 12, tabY + 19);
     });
@@ -330,35 +361,37 @@ export class StreamCanvasRenderer {
         }
       } else if (el.kind === "button") {
         const bg = el.hovered
-          ? "#0284c7"
+          ? accent
           : el.active
-          ? "#0071e3"
+          ? accent
+          : dark
+          ? "#334155"
           : "#ffffff";
-        const fg = el.hovered || el.active ? "#ffffff" : "#0f172a";
-        this.roundRect(ctx, x, y, w, h, 7, bg, "#cbd5e1");
+        const fg = el.hovered || el.active || dark ? "#ffffff" : "#0f172a";
+        this.roundRect(ctx, x, y, w, h, btnRad, bg, dark ? "#475569" : "#cbd5e1");
         ctx.fillStyle = fg;
         ctx.font = "600 13px -apple-system, Inter, sans-serif";
         ctx.fillText(el.label, x + 12, y + h / 2 + 5);
       } else if (el.kind === "sidebar") {
-        const bg = el.active ? "#dbeafe" : el.hovered ? "#e2e8f0" : "transparent";
+        const bg = el.active ? (dark ? "#1e3a5f" : "#dbeafe") : el.hovered ? (dark ? "#334155" : "#e2e8f0") : "transparent";
         this.roundRect(ctx, x, y, w, h, 8, bg);
-        ctx.fillStyle = el.active ? "#0369a1" : "#1e293b";
+        ctx.fillStyle = el.active ? (dark ? "#f8fafc" : accent) : dark ? "#cbd5e1" : "#1e293b";
         ctx.font = el.active ? "600 13px -apple-system, Inter, sans-serif" : "500 13px -apple-system, Inter, sans-serif";
         ctx.fillText(el.label, x + 12, y + h / 2 + 5);
       } else if (el.kind === "input") {
-        this.roundRect(ctx, x, y, w, h, 10, el.hovered ? "#f8fafc" : "#ffffff", el.hovered ? "#0284c7" : "#cbd5e1");
-        ctx.fillStyle = "#64748b";
+        this.roundRect(ctx, x, y, w, h, 10, dark ? "#1e293b" : el.hovered ? "#f8fafc" : "#ffffff", el.hovered ? accent : dark ? "#334155" : "#cbd5e1");
+        ctx.fillStyle = dark ? "#94a3b8" : "#64748b";
         ctx.font = "600 12px -apple-system, Inter, sans-serif";
         ctx.fillText(`${el.label}  •  ${el.subtitle || ""}`, x + 16, y + 26);
-        ctx.fillStyle = "#0f172a";
+        ctx.fillStyle = dark ? "#f8fafc" : "#0f172a";
         ctx.font = "500 15px -apple-system, Inter, sans-serif";
         ctx.fillText((el.value || "").slice(0, 48), x + 16, y + 58);
       } else if (el.kind === "card" || el.kind === "switch") {
-        this.roundRect(ctx, x, y, w, h, 10, el.hovered ? "#f0f9ff" : "#f8fafc", el.hovered ? "#0284c7" : "#e2e8f0");
-        ctx.fillStyle = "#334155";
+        this.roundRect(ctx, x, y, w, h, 10, dark ? "#1e293b" : el.hovered ? "#f0f9ff" : "#f8fafc", el.hovered ? accent : dark ? "#334155" : "#e2e8f0");
+        ctx.fillStyle = dark ? "#cbd5e1" : "#334155";
         ctx.font = "600 13px -apple-system, Inter, sans-serif";
         ctx.fillText(el.label, x + 16, y + 34);
-        ctx.fillStyle = "#0f172a";
+        ctx.fillStyle = dark ? "#f8fafc" : "#0f172a";
         ctx.font = "700 24px -apple-system, Inter, sans-serif";
         const valText = el.kind === "switch" ? (el.active ? "已开启 (ON)" : "已关闭 (OFF)") : el.value || "";
         ctx.fillText(valText, x + 16, y + 76);

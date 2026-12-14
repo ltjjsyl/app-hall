@@ -80,13 +80,20 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/v1/builds", s.handleListBuilds)
 	s.mux.HandleFunc("POST /api/v1/builds", s.handleCreateBuild)
 	s.mux.HandleFunc("GET /api/v1/builds/{id}", s.handleGetBuild)
+	s.mux.HandleFunc("GET /api/v1/builds/{id}/revisions", s.handleListRevisions)
 	s.mux.HandleFunc("POST /api/v1/builds/{id}/progress", s.handleBuildProgress)
 
 	s.mux.HandleFunc("GET /api/v1/sessions", s.handleListSessions)
 	s.mux.HandleFunc("POST /api/v1/sessions", s.handleCreateSession)
 	s.mux.HandleFunc("GET /api/v1/sessions/{id}", s.handleGetSession)
 	s.mux.HandleFunc("DELETE /api/v1/sessions/{id}", s.handleDeleteSession)
+	s.mux.HandleFunc("POST /api/v1/sessions/{id}/rollback", s.handleRollbackSession)
 	s.mux.HandleFunc("GET /api/v1/sessions/{id}/ws", s.handleSessionWS)
+
+	s.mux.HandleFunc("GET /api/v1/feedback", s.handleListFeedback)
+	s.mux.HandleFunc("POST /api/v1/feedback", s.handleSubmitFeedback)
+	s.mux.HandleFunc("GET /api/v1/feedback/{id}", s.handleGetFeedback)
+	s.mux.HandleFunc("POST /api/v1/feedback/{id}/pr", s.handleCreateFeedbackPR)
 
 	// Static Web Portal & Mobile H5/PWA Viewer
 	if s.cfg.WebDir != "" {
@@ -296,6 +303,77 @@ func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, sess)
+}
+
+func (s *Server) handleListRevisions(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	revs, err := s.store.ListRevisions(id)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "build not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"revisions": revs})
+}
+
+func (s *Server) handleRollbackSession(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var body struct {
+		Revision int `json:"revision"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Revision <= 0 {
+		writeErr(w, http.StatusBadRequest, "positive revision number is required")
+		return
+	}
+	rev, err := s.store.RollbackSession(id, body.Revision)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, rev)
+}
+
+func (s *Server) handleListFeedback(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"feedback": s.store.ListFeedbacks()})
+}
+
+func (s *Server) handleSubmitFeedback(w http.ResponseWriter, r *http.Request) {
+	var req protocol.FeedbackRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid feedback JSON")
+		return
+	}
+	base := requestBaseURL(r, s.cfg.PublicBaseURL)
+	fb, err := s.store.SubmitFeedback(context.Background(), req, base)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			writeErr(w, http.StatusNotFound, "target build or session not found")
+			return
+		}
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusAccepted, fb)
+}
+
+func (s *Server) handleGetFeedback(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	fb, err := s.store.GetFeedback(id)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "feedback task not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, fb)
+}
+
+func (s *Server) handleCreateFeedbackPR(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	base := requestBaseURL(r, s.cfg.PublicBaseURL)
+	pr, err := s.store.GetOrBuildPRDraft(id, base)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "feedback task not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, pr)
 }
 
 func (s *Server) handleSessionWS(w http.ResponseWriter, r *http.Request) {

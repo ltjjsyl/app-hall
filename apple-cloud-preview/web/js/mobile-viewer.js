@@ -10,6 +10,10 @@ let rttMs = 18;
 let frameCount = 0;
 let currentFps = 60;
 let lastInteractTs = Date.now();
+let currentRevision = 1;
+let latestFeedback = null;
+let lastHitElement = null;
+const recentLogBuffer = [];
 
 // macOS mobile interaction state
 let macMode = "trackpad"; // "trackpad" | "direct"
@@ -49,6 +53,8 @@ function spawnRipple(clientX, clientY) {
 }
 
 function appendConsoleLog(line) {
+  recentLogBuffer.push(line);
+  if (recentLogBuffer.length > 50) recentLogBuffer.shift();
   const box = el("console-logs");
   const row = document.createElement("div");
   row.textContent = line;
@@ -66,6 +72,11 @@ function updatePlatformChrome(platform) {
   el("mac-shortcut-bar").hidden = !isMac;
   el("ios-assistive-bar").hidden = isMac;
   el("platform-badge").textContent = isMac ? "macOS Tart VM" : "iOS arm64 Sim";
+}
+
+function showLoopToast(text) {
+  el("loop-toast-text").textContent = text;
+  el("closed-loop-toast").hidden = false;
 }
 
 async function bootOrJoinSession() {
@@ -130,6 +141,11 @@ function connectStreamWebSocket(sess) {
     if (msg.type === "frame_state" && msg.frame) {
       el("status-overlay").hidden = true;
       frameCount += 1;
+      if (msg.frame.revision && msg.frame.revision !== currentRevision) {
+        currentRevision = msg.frame.revision;
+      }
+      el("btn-rev-badge").textContent = `v${msg.frame.revision || 1}`;
+
       if (msg.frame.ack_client_ts > 0) {
         rttMs = Math.max(1, Date.now() - msg.frame.ack_client_ts);
         el("hud-rtt").textContent = `${rttMs}ms`;
@@ -147,19 +163,68 @@ function connectStreamWebSocket(sess) {
       el("hud-rtt").textContent = `${rttMs}ms`;
     } else if (msg.type === "session_event") {
       appendConsoleLog(`[Event] ${msg.message}`);
-      if (
-        msg.message === "idle_timeout_reclaimed" ||
-        msg.message === "max_session_duration_reached" ||
-        msg.message === "user_closed_preview"
-      ) {
-        showEndedOverlay(`云端会话已回收 (${msg.message})`);
-      }
+      handleSessionEvent(msg.message);
     }
   });
 
   ws.addEventListener("close", () => {
     el("live-dot").className = "m-live-dot closed";
   });
+}
+
+async function handleSessionEvent(eventMsg) {
+  if (
+    eventMsg === "idle_timeout_reclaimed" ||
+    eventMsg === "max_session_duration_reached" ||
+    eventMsg === "user_closed_preview"
+  ) {
+    showEndedOverlay(`云端会话已回收 (${eventMsg})`);
+    return;
+  }
+
+  if (eventMsg.startsWith("feedback_coding:")) {
+    const [, , attempt] = eventMsg.split(":");
+    showLoopToast(`云端 AI 正在改码 (第 ${attempt} 轮)...`);
+  } else if (eventMsg.startsWith("feedback_verifying:")) {
+    const [, , attempt] = eventMsg.split(":");
+    showLoopToast(`增量重编与自愈校验中 (第 ${attempt} 轮)...`);
+  } else if (eventMsg.startsWith("hot_reloaded:")) {
+    const [, revLabel, sha, fbId] = eventMsg.split(":");
+    showLoopToast(`已原位热更新至 ${revLabel} (${sha}) · 会话不断线`);
+    if (fbId && fbId !== "rollback") {
+      try {
+        const r = await fetch(`/api/v1/feedback/${encodeURIComponent(fbId)}`);
+        if (r.ok) {
+          latestFeedback = await r.json();
+          el("diff-code-box").textContent = latestFeedback.unified_diff || "(无 Diff)";
+          el("diff-drawer-title").textContent = `${revLabel} · ${latestFeedback.summary || "云端改码 Diff"}`;
+        }
+      } catch {
+        // Ignore transient fetch errors
+      }
+    }
+    refreshRevisions();
+  } else if (eventMsg.startsWith("feedback_failed:")) {
+    showLoopToast("改码校验失败，请点击日志抽屉排查");
+  }
+}
+
+async function refreshRevisions() {
+  if (!session) return;
+  try {
+    const res = await fetch(`/api/v1/builds/${encodeURIComponent(session.build_id)}/revisions`);
+    if (!res.ok) return;
+    const data = await res.json();
+    const strip = el("revision-strip");
+    strip.innerHTML = (data.revisions || [])
+      .map(
+        (r) =>
+          `<button type="button" class="key-chip ${r.revision === currentRevision ? "sticky-active" : ""}" data-rollback-rev="${r.revision}" id="btn-rev-v${r.revision}">v${r.revision} (${r.commit_sha || "base"})</button>`
+      )
+      .join("");
+  } catch {
+    // Ignore
+  }
 }
 
 function showEndedOverlay(reason) {
@@ -177,6 +242,10 @@ function bindViewportGestures(canvas) {
     canvas.setPointerCapture(e.pointerId);
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
+    const normHit = renderer.clientToNormalized(e.clientX, e.clientY);
+    const hitEl = renderer.hitTestElement(normHit.x, normHit.y);
+    if (hitEl) lastHitElement = hitEl;
+
     // Two-finger tap on macOS Virtual Trackpad => Right-Click Context Menu!
     if (session?.platform === "macos_vm" && activePointers.size === 2) {
       sendHID({ type: "mouse_click", button: "right" });
@@ -190,17 +259,16 @@ function bindViewportGestures(canvas) {
     }
 
     // Direct touch mode (default for iOS, optional for macOS)
-    const norm = renderer.clientToNormalized(e.clientX, e.clientY);
     spawnRipple(e.clientX, e.clientY);
     if (session?.platform === "macos_vm") {
       sendHID({
         type: "mouse_click",
         button: e.button === 2 ? "right" : "left",
-        x: norm.x,
-        y: norm.y,
+        x: normHit.x,
+        y: normHit.y,
       });
     } else {
-      sendHID({ type: "touch_down", x: norm.x, y: norm.y });
+      sendHID({ type: "touch_down", x: normHit.x, y: normHit.y });
     }
   });
 
@@ -209,7 +277,6 @@ function bindViewportGestures(canvas) {
     const prev = activePointers.get(e.pointerId);
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-    // Two-finger drag on macOS => Smooth scroll wheel
     if (session?.platform === "macos_vm" && activePointers.size >= 2 && prev) {
       const rect = canvas.getBoundingClientRect();
       const dy = (e.clientY - prev.y) / Math.max(1, rect.height);
@@ -220,7 +287,7 @@ function bindViewportGestures(canvas) {
 
     if (session?.platform === "macos_vm" && macMode === "trackpad" && lastTrackpadPos) {
       const rect = canvas.getBoundingClientRect();
-      const gain = 1.35; // Comfortable single-thumb reach across 1280x800 desktop
+      const gain = 1.35;
       const dx = ((e.clientX - lastTrackpadPos.x) / Math.max(1, rect.width)) * gain;
       const dy = ((e.clientY - lastTrackpadPos.y) / Math.max(1, rect.height)) * gain;
       lastTrackpadPos = { x: e.clientX, y: e.clientY };
@@ -258,7 +325,6 @@ function bindViewportGestures(canvas) {
   canvas.addEventListener("pointerup", onPointerEnd);
   canvas.addEventListener("pointercancel", onPointerEnd);
 
-  // Desktop mouse wheel support when previewing inside browser
   canvas.addEventListener(
     "wheel",
     (e) => {
@@ -308,8 +374,54 @@ function openIMESheet() {
   setTimeout(() => input.focus(), 40);
 }
 
-function closeIMESheet() {
-  el("ime-sheet").hidden = true;
+function openFeedbackSheet() {
+  const hint = lastHitElement
+    ? `自动定位控件: ${lastHitElement.id} (${lastHitElement.label}) + 最近 ${recentLogBuffer.length} 条日志`
+    : `已自动附带：当前视口控件树 + 最近 ${recentLogBuffer.length} 条 os_log`;
+  el("feedback-context-hint").textContent = hint;
+  el("feedback-sheet").hidden = false;
+  setTimeout(() => el("feedback-comment-input").focus(), 40);
+}
+
+async function submitFeedbackForm(e) {
+  e.preventDefault();
+  if (!session) return;
+  const comment = el("feedback-comment-input").value.trim();
+  if (!comment) return;
+
+  const submitBtn = el("btn-feedback-submit");
+  submitBtn.disabled = true;
+  submitBtn.textContent = "已提交至云端 AI...";
+
+  try {
+    const payload = {
+      session_id: session.id,
+      build_id: session.build_id,
+      comment,
+      element_id: lastHitElement?.id || "",
+      element_label: lastHitElement?.label || "",
+      annotation: lastHitElement?.bounds || null,
+      recent_logs: recentLogBuffer.slice(-20),
+      simulate_compile_error: el("feedback-simulate-heal").checked,
+    };
+    const res = await fetch("/api/v1/feedback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+
+    latestFeedback = data;
+    el("feedback-sheet").hidden = true;
+    el("feedback-comment-input").value = "";
+    showLoopToast(`反馈 ${data.id} 已接收 · 正在云端改码与重编...`);
+  } catch (err) {
+    alert(`反馈提交失败: ${err.message}`);
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = "云端改码并热更新预览";
+  }
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -322,6 +434,57 @@ document.addEventListener("DOMContentLoaded", () => {
       renderer.render(renderer.lastFrame, {
         showVirtualCursor: session?.platform === "macos_vm" && macMode === "trackpad",
       });
+    }
+  });
+
+  // Closed-Loop Feedback & Diff/Rollback controls
+  el("btn-ios-feedback").addEventListener("click", openFeedbackSheet);
+  el("btn-mac-feedback").addEventListener("click", openFeedbackSheet);
+  el("btn-feedback-cancel").addEventListener("click", () => (el("feedback-sheet").hidden = true));
+  el("feedback-sheet").addEventListener("click", (e) => {
+    if (e.target === el("feedback-sheet")) el("feedback-sheet").hidden = true;
+  });
+  document.querySelectorAll(".preset-chip[data-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      el("feedback-comment-input").value = btn.dataset.preset;
+    });
+  });
+  el("feedback-form").addEventListener("submit", submitFeedbackForm);
+
+  const openDiffDrawer = () => {
+    refreshRevisions();
+    el("diff-drawer").classList.add("open");
+  };
+  el("btn-rev-badge").addEventListener("click", openDiffDrawer);
+  el("btn-toast-diff").addEventListener("click", openDiffDrawer);
+  el("btn-toast-close").addEventListener("click", () => (el("closed-loop-toast").hidden = true));
+  el("btn-close-diff-drawer").addEventListener("click", () => el("diff-drawer").classList.remove("open"));
+
+  el("revision-strip").addEventListener("click", async (e) => {
+    const btn = e.target.closest("button[data-rollback-rev]");
+    if (!btn || !session) return;
+    const targetRev = Number(btn.dataset.rollbackRev);
+    const res = await fetch(`/api/v1/sessions/${encodeURIComponent(session.id)}/rollback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ revision: targetRev }),
+    });
+    if (res.ok) {
+      showLoopToast(`正在原位切换至 v${targetRev}...`);
+      el("diff-drawer").classList.remove("open");
+    }
+  });
+
+  el("btn-generate-pr").addEventListener("click", async () => {
+    if (!latestFeedback) {
+      el("diff-code-box").textContent = "请先通过「提意见」完成至少一轮云端改码闭环后再生成 PR 草案。";
+      return;
+    }
+    const res = await fetch(`/api/v1/feedback/${encodeURIComponent(latestFeedback.id)}/pr`, { method: "POST" });
+    if (res.ok) {
+      const pr = await res.json();
+      el("diff-drawer-title").textContent = `PR 草案已就绪 (${pr.head_branch} → ${pr.base_branch})`;
+      el("diff-code-box").textContent = `# ${pr.title}\nBranch: ${pr.head_branch} -> ${pr.base_branch}\nCommit: ${pr.commit_sha}\n\n${pr.body}`;
     }
   });
 
@@ -355,10 +518,10 @@ document.addEventListener("DOMContentLoaded", () => {
     e.preventDefault();
     const val = el("ime-text-input").value.trim();
     if (val) sendHID({ type: "text_input", text: val });
-    closeIMESheet();
+    el("ime-sheet").hidden = true;
   });
   el("ime-sheet").addEventListener("click", (e) => {
-    if (e.target === el("ime-sheet")) closeIMESheet();
+    if (e.target === el("ime-sheet")) el("ime-sheet").hidden = true;
   });
 
   // End Session & Retry

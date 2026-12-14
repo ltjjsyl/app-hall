@@ -44,6 +44,23 @@
 - `GET /api/v1/sessions/{id}` — 查询会话详情（含 `livekit_url`、`livekit_room`、`livekit_token`、`relay_ws_path`）。
 - `DELETE /api/v1/sessions/{id}` — 主动结束预览，立即释放槽位并向对应 `mac-worker` 下发沙箱销毁指令。
 
+### 1.5 云端反馈改码、原位热更新、版本回滚与 PR 草案
+- `GET /api/v1/feedback` — 获取所有闭环反馈迭代记录（含 Unified Diff、自愈编译轮次与 PR 草案）。
+- `POST /api/v1/feedback` — 从手机预览器或 Web 控制台提交修改意见，触发「AI 改码 → 增量编译自愈 → 原位热更新」全自动闭环：
+  ```json
+  {
+    "session_id": "ses-a1b2c3d4",
+    "build_id": "bld-ios-finpulse",
+    "comment": "把主按钮改成翡翠绿大圆角，文案改为「立即确认」",
+    "element_id": "btn_pulse_action",
+    "simulate_compile_error": false
+  }
+  ```
+- `GET /api/v1/feedback/{id}` — 查询单次反馈的实时状态（`received` / `coding` / `verifying_build` / `hot_reloaded` / `failed`）、自愈次数与生成的 Unified Diff。
+- `GET /api/v1/builds/{id}/revisions` — 查询某应用迭代线的完整 `v1..vN` 不可变版本时间轴。
+- `POST /api/v1/sessions/{id}/rollback` — 不断开手机 WebSocket 连接，直接将运行中沙箱原位回滚至指定版本（`{"revision": 1}`）。
+- `POST /api/v1/feedback/{id}/pr` — 一键生成标准 GitHub Pull Request 草案（分支 `preview/<root-build-id>`、改动摘要、Unified Diff 与手机扫码链接）。
+
 ---
 
 ## 2. LiveKit WebRTC JWT 规范

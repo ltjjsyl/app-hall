@@ -1,0 +1,116 @@
+name: Apple Cloud Preview CI & Verification
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apple-cloud-preview/**"
+      - ".github/workflows/apple-cloud-preview-ci.yml"
+  pull_request:
+    paths:
+      - "apple-cloud-preview/**"
+      - ".github/workflows/apple-cloud-preview-ci.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: apple-cloud-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go-race-and-closed-loop-e2e:
+    name: Go Race Tests, Cross-Compile & 8-Stage Closed-Loop E2E
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apple-cloud-preview
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go 1.24
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.x"
+          cache-dependency-path: apple-cloud-preview/go.mod
+
+      - name: Validate shell scripts syntax
+        run: |
+          bash -n scripts/start-demo.sh
+          bash -n scripts/verify-e2e.sh
+          bash -n deploy/mac-bootstrap/setup-mac-node.sh
+          bash -n deploy/mac-bootstrap/build-tart-golden-image.sh
+          bash -n deploy/linux-bootstrap/setup-ubuntu-simbox.sh
+
+      - name: Run 8-stage E2E verification (go vet, -race tests, darwin/arm64 build, SLA quota & closed-loop self-healing)
+        run: ./scripts/verify-e2e.sh
+
+  swift-macos-streamer-build:
+    name: macOS 15 Swift ScreenCaptureKit + VideoToolbox Build
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: apple-cloud-preview/mac-streamer
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Swift toolchain & build native mac-streamer
+        run: |
+          swift --version
+          swift build -c release
+          .build/release/mac-streamer --help
+          .build/release/mac-streamer --version
+
+  web-closed-loop-browser-verify:
+    name: Playwright Mobile & Desktop Closed-Loop UI Verification
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apple-cloud-preview
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go 1.24
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.x"
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Playwright Chromium
+        run: |
+          npm init -y >/dev/null 2>&1 || true
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+
+      - name: Run live closed-loop browser verification
+        run: |
+          set -euo pipefail
+          PORT=19092
+          mkdir -p .bin
+          go build -o .bin/control-plane ./control-plane/cmd/control-plane
+          go build -o .bin/mac-worker ./mac-worker/cmd/mac-worker
+
+          ./.bin/control-plane -addr="127.0.0.1:${PORT}" -public-url="http://127.0.0.1:${PORT}" -web-dir="./web" > /tmp/cp.log 2>&1 &
+          CP_PID=$!
+          trap 'kill ${WK_PID:-} ${CP_PID:-} >/dev/null 2>&1 || true' EXIT
+
+          for _ in {1..30}; do
+            curl -fsS "http://127.0.0.1:${PORT}/api/v1/health" >/dev/null && break
+            sleep 0.1
+          done
+
+          ./.bin/mac-worker -control-plane="http://127.0.0.1:${PORT}" -worker-id="gh-ci-worker" -ios-slots=8 -macos-slots=2 > /tmp/wk.log 2>&1 &
+          WK_PID=$!
+
+          for _ in {1..30}; do
+            WORKERS=$(curl -fsS "http://127.0.0.1:${PORT}/api/v1/health" | jq -r '.healthy_mac_workers')
+            [[ "${WORKERS}" == "1" ]] && break
+            sleep 0.1
+          done
+
+          VERIFY_BASE_URL="http://127.0.0.1:${PORT}" node ./scripts/verify-browser.mjs
